@@ -49,7 +49,7 @@ struct PacksView: View {
             .navigationDestination(for: Pack.ID.self) { PackView(packID: $0) }
             .modifier(MediaPicker(photos: $showPhotos, files: $showFiles, error: $errorMessage) { editing = EditorSource(media: $0) })
             .fullScreenCover(item: $editing) { source in
-                EditorView(source: source.media, packID: nil) { _, id in path.append(id) }
+                EditorView(source: source, packID: nil) { _, id in path.append(id) }
             }
             .alert("Qualcosa non va", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
                 Button("OK") {}

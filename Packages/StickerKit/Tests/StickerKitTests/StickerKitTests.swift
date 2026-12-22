@@ -230,6 +230,43 @@ func pages(_ d: Data) -> [OggPage] {
         #expect(r.withEnd(0, duration: 12, limits: limits).length == 0.5)
     }
 
+    @Test func soundNeverOutlastsTheVideo() {
+        let pick = ClipRange(start: 8, length: 10)
+        #expect(pick.capped(to: 3.5, duration: 60) == ClipRange(start: 8, length: 3.5))
+        #expect(pick.capped(to: 6, duration: 12).length == 4)
+        #expect(pick.capped(to: 6, duration: 5).length == 0)
+    }
+
+    @Test func oneDragReachesTheLongestPiece() {
+        // Handle at the edge: what was travelled plus what slid covers everything needed.
+        #expect(100 + ClipRange.filmShift(travel: 100, room: 100, needed: 300) == 300)
+        #expect(ClipRange.filmShift(travel: 45, room: 100, needed: 300) == 0)
+        #expect(ClipRange.filmShift(travel: 90, room: 100, needed: 60) == 0)
+        #expect(ClipRange.filmShift(travel: -50, room: 100, needed: 300) == 0)
+        let steps = (0...20).map { Double($0) * 5 + ClipRange.filmShift(travel: Double($0) * 5, room: 100, needed: 300) }
+        #expect(zip(steps, steps.dropFirst()).allSatisfy { $0 < $1 })
+    }
+
+    @Test func finishedStickerIsKeptUnlessItChanges() async throws {
+        let video = try await SourceMedia.load(fixture("clip.mp4"))
+        let made = try await WebPAnimator.makeSticker(source: video, layout: StickerLayout(), start: 0, duration: 2)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("t-\(UUID()).webp")
+        try made.webp.write(to: url)
+        let source = try await SourceMedia.load(url)
+        let same = try await WebPAnimator.makeSticker(source: source, layout: .fill(for: source.size), start: 0, duration: source.duration)
+        #expect(same.webp == made.webp)
+        let shorter = try await WebPAnimator.makeSticker(source: source, layout: StickerLayout(), start: 0, duration: 1)
+        #expect(shorter.webp != made.webp && WebPAnimator.isAnimated(shorter.webp))
+    }
+
+    @Test func shorterPiecesAreAtLeastAsSmooth() async throws {
+        let source = try await SourceMedia.load(fixture("clip.mp4"))
+        let smoothness = try await WebPAnimator.smoothness(source: source, layout: StickerLayout(), start: 0, duration: 2)
+        #expect(smoothness.fps(for: 1) <= source.stickerRate)
+        #expect(smoothness.fps(for: 1) >= smoothness.fps(for: 10))
+        #expect(smoothness.fps(for: 2) >= 20)
+    }
+
     @Test func proxyHasSameLengthAndOnlyKeyframes() async throws {
         let source = try await SourceMedia.load(fixture("clip.mp4"))
         let url = try #require(await source.makeScrubProxy())

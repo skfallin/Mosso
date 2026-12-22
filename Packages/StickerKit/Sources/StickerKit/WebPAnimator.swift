@@ -8,6 +8,16 @@ public struct StickerOutput: @unchecked Sendable {
     public let poster: CGImage
 }
 
+/// How many frames a second fit in WhatsApp's 500 KB, by length.
+public struct Smoothness: Sendable {
+    /// Smoothest first: frames a second, bytes of the first frame, bytes a second after it.
+    let paces: [(fps: Double, first: Int, perSecond: Double)]
+
+    public func fps(for length: Double) -> Double {
+        (paces.first { Double($0.first) + $0.perSecond * length <= Double(Limits.animatedBytes) } ?? paces[paces.count - 1]).fps
+    }
+}
+
 /// Renders a clip into an animated WebP, or a photo into a static one, within WhatsApp's size limits.
 public enum WebPAnimator {
     static let side = Limits.canvas
@@ -18,6 +28,7 @@ public enum WebPAnimator {
 
     public static func makeSticker(source: SourceMedia, layout: StickerLayout, start: Double, duration: Double,
                                    progress: (Double) -> Void = { _ in }) async throws -> StickerOutput {
+        if let ready = finished(source, layout: layout, start: start, duration: duration) { return ready }
         if source.isStill, let image = source.frames.first {
             var pixels = Data(count: side * side * 4)
             pixels.withUnsafeMutableBytes { StickerRenderer.draw(image, size: source.size, layout: layout, into: $0.baseAddress!) }
@@ -87,6 +98,56 @@ public enum WebPAnimator {
             if let best { return StickerOutput(webp: best, poster: poster) }
         }
         throw StickerError("Lo sticker supera 500 KB anche alla qualità minima. Accorcia il tratto o ingrandisci meno.")
+    }
+
+    /// A WebP that already follows the rules and is used whole stays as it is: compressing it again would only blur it.
+    private static func finished(_ source: SourceMedia, layout: StickerLayout, start: Double, duration: Double) -> StickerOutput? {
+        guard source.url.pathExtension.lowercased() == "webp", layout == StickerLayout(), start == 0,
+              source.size == CGSize(width: side, height: side), source.duration <= Limits.maxDuration,
+              source.isStill || duration >= source.duration - 0.001,
+              let first = source.frames.first, let data = try? Data(contentsOf: source.url),
+              data.count <= (source.isStill ? Limits.staticBytes : Limits.animatedBytes) else { return nil }
+        return StickerOutput(webp: data, poster: StickerRenderer.render(first, size: source.size, layout: layout))
+    }
+
+    /// Reads a few short bursts of the piece to tell how smooth its sticker can be, at this or another length.
+    public static func smoothness(source: SourceMedia, layout: StickerLayout, start: Double, duration: Double) async throws -> Smoothness {
+        let rate = source.stickerRate
+        let count = max(2, Int(duration * rate + 0.01))
+        // Twelve source frames hold two steps even of the slowest pace.
+        let burst = min(12, count - 1)
+        let bursts = count > 3 * (burst + 1) ? 3 : 1
+        let encoder = FrameEncoder(clip: layout.rect(for: source.size))
+        let times = (0..<bursts).flatMap { b in
+            let first = bursts == 1 ? 0 : (count - 1 - burst) * b / (bursts - 1)
+            return (0...burst).map { start + (Double(first + $0) + 0.25) / rate }
+        }
+        try await source.forEachImage(at: times, maxPixel: min(2048, max(512, 512 * layout.scale)).rounded()) { image in
+            try Task.checkCancellation()
+            var pixels = Data(count: side * side * 4)
+            pixels.withUnsafeMutableBytes { StickerRenderer.draw(image, size: source.size, layout: layout, into: $0.baseAddress!) }
+            unpremultiply(&pixels)
+            try encoder.add(pixels)
+        }
+        // Reading a slow source more often adds no frames.
+        let own = source.isVideo ? source.frameRate : Double(source.frames.count) / source.duration
+        var measured: [(fps: Double, first: Int, perSecond: Double)] = []
+        for pace in paces {
+            try Task.checkCancellation()
+            var first = 0, later = 0
+            for b in 0..<bursts {
+                let base = b * (burst + 1)
+                let picked = Swift.stride(from: 0, through: Double(burst), by: pace.every).map { base + Int($0) }
+                let sizes = try encoder.sizes(encoder.plan(picked), quality: pace.minQuality)
+                first = max(first, sizes[0])
+                later += sizes.dropFirst().reduce(0, +)
+            }
+            measured.append((min(rate / pace.every, own > 0 ? own : rate),
+                             first, Double(later) * rate / Double(bursts * burst)))
+            // Slower paces are for longer pieces than any allowed.
+            if Double(first) + measured[measured.count - 1].perSecond * Limits.maxDuration <= Double(Limits.animatedBytes) { break }
+        }
+        return Smoothness(paces: measured)
     }
 
     static func encodeStill(_ pixels: Data) throws -> Data {

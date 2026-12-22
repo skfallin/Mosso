@@ -17,11 +17,15 @@ struct EditorView: View {
 
     enum Tab: String, CaseIterable { case trim = "Taglio", audio = "Audio", details = "Dettagli" }
 
-    init(source: SourceMedia, packID: Pack.ID?, onSaved: @escaping (Int, Pack.ID) -> Void) {
+    /// The sticker to replace; nil makes a new one.
+    private let sticker: Sticker?
+
+    init(source: EditorSource, packID: Pack.ID?, onSaved: @escaping (Int, Pack.ID) -> Void) {
         self.packID = packID
         self.onSaved = onSaved
-        _model = State(initialValue: EditorModel(source: source))
-        _tab = State(initialValue: source.isStill ? .audio : .trim)
+        _model = State(initialValue: EditorModel(source))
+        sticker = source.sticker
+        _tab = State(initialValue: source.media.isStill ? .audio : .trim)
     }
 
     var body: some View {
@@ -40,11 +44,15 @@ struct EditorView: View {
                 .padding(.horizontal, 16)
 
                 ScrollView {
-                    Group {
+                    VStack(alignment: .leading, spacing: 16) {
                         switch tab {
                         case .trim: TrimPanel(model: model)
                         case .audio: AudioPanel(model: model, errorMessage: $errorMessage)
                         case .details: DetailsPanel(model: model)
+                        }
+                        if model.lacksOriginal {
+                            Label("Non ho l'originale di questo sticker, quindi parto da quello già pronto. Se cambi taglio o zoom perde un po' di nitidezza.", systemImage: "info.circle")
+                                .font(.footnote).foregroundStyle(.secondary)
                         }
                     }
                     .padding(16)
@@ -54,7 +62,7 @@ struct EditorView: View {
             }
             .padding(.top, 8)
             .background(Color(.systemBackground).ignoresSafeArea())
-            .navigationTitle("Nuovo sticker")
+            .navigationTitle(sticker == nil ? "Nuovo sticker" : "Modifica")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -111,7 +119,8 @@ struct EditorView: View {
         do {
             try library.addSticker(sticker.output, sound: sticker.sound, emojis: model.emojis.map(String.init),
                                    accessibilityText: model.accessibilityText.trimmingCharacters(in: .whitespacesAndNewlines),
-                                   to: id)
+                                   edit: model.edit, source: model.source.url, audioFile: model.audioFile,
+                                   to: id, replacing: self.sticker)
             model.close()
             onSaved(sticker.output.webp.count, id)
             dismiss()
@@ -296,9 +305,60 @@ private struct TrimPanel: View {
             }
             .padding(.horizontal, -16)
             RangeLabels(range: model.trim)
+            SmoothnessRow(model: model)
             Text("Trascina le maniglie per scegliere inizio e fine, il filmato per spostarti. Al massimo 10 secondi.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// How smooth the sticker will be at this length and at a few others: what fits in 500 KB decides it.
+private struct SmoothnessRow: View {
+    let model: EditorModel
+    private var presets: [Double] { [3, 5, 10].filter { $0 <= model.source.duration } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label {
+                if let fps = model.smoothness?.fps(for: model.trim.length) {
+                    Text("Circa \(Int(fps.rounded())) fps, \(Self.word(for: fps))").contentTransition(.numericText())
+                } else {
+                    Text("Calcolo la fluidità…").foregroundStyle(.secondary)
+                }
+            } icon: { Image(systemName: "gauge.with.dots.needle.67percent") }
+                .font(.subheadline.weight(.medium).monospacedDigit())
+            if !presets.isEmpty {
+                HStack(spacing: 8) { ForEach(presets, id: \.self, content: preset) }
+            }
+        }
+        .task(id: model.smoothnessKey) { await model.measureSmoothness() }
+    }
+
+    private func preset(_ length: Double) -> some View {
+        let fps = model.smoothness.map { "\(Int($0.fps(for: length).rounded())) fps" }
+        let isChosen = abs(model.trim.length - length) < 0.05
+        return Button { withAnimation(.smooth(duration: 0.25)) { model.setLength(length) } } label: {
+            VStack(spacing: 1) {
+                Text("\(Int(length)) s").font(.subheadline.weight(.semibold))
+                Text(fps ?? "…").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(isChosen ? AnyShapeStyle(Color.accent.opacity(0.18)) : AnyShapeStyle(.fill.quaternary), in: .rect(cornerRadius: 12))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Durata \(Int(length)) secondi")
+        .accessibilityValue(fps.map { "circa \($0)" } ?? "")
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
+    }
+
+    private static func word(for fps: Double) -> String {
+        switch fps.rounded() {
+        case 24...: "molto fluido"
+        case 15...: "fluido"
+        case 10...: "un po' a scatti"
+        default: "a scatti"
         }
     }
 }
@@ -332,7 +392,7 @@ private struct AudioPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Picker("Audio", selection: $model.audio) {
-                ForEach(choices) { Text($0.rawValue).tag($0) }
+                ForEach(choices) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
 
@@ -353,11 +413,12 @@ private struct AudioPanel: View {
                     }
                     .font(.subheadline)
                 }
-                RangeTimeline(name: "suono", range: model.audioPick, duration: model.audioDuration, limits: EditorModel.limits,
-                              dimsOutside: false, playhead: { model.soundPlayhead }) { range, _ in
-                    model.sound.stop()
-                    model.audioPick = range
+                RangeTimeline(name: "suono", range: model.audioPick, duration: model.audioDuration,
+                              limits: 0.3...max(0.3, model.longestSound),
+                              dimsOutside: false, playhead: { model.soundPlayhead }) { range, time in
+                    model.scrubSound(range, at: time)
                 } onEnd: {
+                    model.stopSound()
                     listen()
                 } strip: { scale in
                     WaveStrip(waveform: model.waveform, duration: model.audioDuration, range: model.audioPick, scale: scale)
@@ -381,11 +442,12 @@ private struct AudioPanel: View {
                     }
                 }
                 Text(model.audio == .video && model.videoPick == nil
-                     ? "Il suono segue il tratto del video. Trascina per sceglierne un altro: quando lasci, lo senti."
-                     : "Trascina le maniglie o l'onda per scegliere il pezzo: quando lasci, lo senti.")
+                     ? "Il suono segue il tratto del video. Trascina per sceglierne un altro: lo senti mentre lo cerchi."
+                     : "Trascina le maniglie o l'onda: senti il suono mentre cerchi il punto. Dura al massimo \(model.longestSound.seconds)\(model.source.isStill ? "." : ", come il video.")")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
+        .onDisappear { model.stopSound() }
         .fileImporter(isPresented: $importing, allowedContentTypes: UTType.audioImports) { result in
             Task {
                 do {

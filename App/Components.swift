@@ -111,11 +111,7 @@ struct MediaPicker: ViewModifier {
                 }
             }
             .overlay {
-                if opening {
-                    ProgressView("Apro il file…")
-                        .padding(24)
-                        .glassEffect(in: .rect(cornerRadius: 20))
-                }
+                if opening { OpeningNotice(text: "Apro il file…") }
             }
     }
 
@@ -125,6 +121,11 @@ struct MediaPicker: ViewModifier {
         do { onOpen(try await SourceMedia.load(try await url())) }
         catch { self.error = error.localizedDescription }
     }
+}
+
+struct OpeningNotice: View {
+    let text: String
+    var body: some View { ProgressView(text).padding(24).glassEffect(in: .rect(cornerRadius: 20)) }
 }
 
 /// A file from Photos copied somewhere we own, keeping its extension.

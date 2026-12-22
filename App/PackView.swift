@@ -3,11 +3,6 @@ import StickerKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct EditorSource: Identifiable {
-    let id = UUID()
-    let media: SourceMedia
-}
-
 struct PackView: View {
     let packID: Pack.ID
     @Environment(Library.self) private var library
@@ -16,6 +11,7 @@ struct PackView: View {
     @State private var showFiles = false
     @State private var editing: EditorSource?
     @State private var errorMessage: String?
+    @State private var opening = false
     @State private var renaming = false
     @State private var draftName = ""
     @State private var draftPublisher = ""
@@ -35,7 +31,7 @@ struct PackView: View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 12)], spacing: 12) {
                 ForEach(Array(pack.stickers.enumerated()), id: \.element.id) { index, sticker in
-                    StickerCell(sticker: sticker, index: index, packID: pack.id)
+                    StickerCell(sticker: sticker, index: index, packID: pack.id) { edit(sticker) }
                 }
                 if !pack.isFull { addSlot }
             }
@@ -49,7 +45,7 @@ struct PackView: View {
                     Label("I suoni funzionano da WhatsApp 2.26.48.23 in poi. Le versioni precedenti aggiungono gli sticker muti.", systemImage: "speaker.wave.2")
                 }
                 if !pack.stickers.isEmpty {
-                    Label("Per inviare uno sticker come file, tienilo premuto e scegli «Condividi file».", systemImage: "info.circle")
+                    Label("Tieni premuto uno sticker per modificarlo o condividerlo come file. Dopo una modifica, aggiungi di nuovo il pacchetto a WhatsApp.", systemImage: "info.circle")
                 }
             }
             .font(.footnote)
@@ -70,6 +66,8 @@ struct PackView: View {
             }
         }
         .modifier(MediaPicker(photos: $showPhotos, files: $showFiles, error: $errorMessage) { editing = EditorSource(media: $0) })
+        .disabled(opening)
+        .overlay { if opening { OpeningNotice(text: "Apro lo sticker…") } }
         .overlay(alignment: .top) {
             if let banner {
                 Label(banner, systemImage: "checkmark.circle.fill")
@@ -82,8 +80,8 @@ struct PackView: View {
         }
         .animation(.smooth, value: banner)
         .fullScreenCover(item: $editing) { source in
-            EditorView(source: source.media, packID: pack.id) { bytes, _ in
-                let text = "Sticker salvato, \(bytes.kilobytes)"
+            EditorView(source: source, packID: pack.id) { bytes, _ in
+                let text = "Sticker \(source.sticker == nil ? "salvato" : "aggiornato"), \(bytes.kilobytes)"
                 banner = text
                 AccessibilityNotification.Announcement(text).post()
                 Task {
@@ -137,6 +135,14 @@ struct PackView: View {
         .accessibilityLabel("Aggiungi sticker")
     }
 
+    private func edit(_ sticker: Sticker) {
+        opening = true
+        Task {
+            do { editing = try await library.open(sticker, in: packID) } catch { errorMessage = error.localizedDescription }
+            opening = false
+        }
+    }
+
     private func send(_ pack: Pack) {
         do { try library.sendToWhatsApp(pack) } catch { errorMessage = error.localizedDescription }
     }
@@ -168,6 +174,7 @@ struct StickerCell: View {
     let sticker: Sticker
     let index: Int
     let packID: Pack.ID
+    let onEdit: () -> Void
     @State private var previewing = false
 
     var body: some View {
@@ -196,6 +203,7 @@ struct StickerCell: View {
             }
             .contentShape(.contextMenuPreview, .rect(cornerRadius: 20))
             .contextMenu {
+                Button("Modifica", systemImage: "slider.horizontal.3", action: onEdit)
                 ShareLink(items: files) { Label("Condividi file", systemImage: "square.and.arrow.up") }
                 Button("Elimina", systemImage: "trash", role: .destructive) {
                     withAnimation { library.deleteSticker(sticker, from: packID) }
@@ -206,6 +214,7 @@ struct StickerCell: View {
             .accessibilityValue(sticker.hasSound ? "Con suono" : "")
             .accessibilityAddTraits([.isImage, .isButton])
             .accessibilityAction { previewing = true }
+            .accessibilityAction(named: "Modifica", onEdit)
             .accessibilityAction(named: "Elimina") { library.deleteSticker(sticker, from: packID) }
     }
 

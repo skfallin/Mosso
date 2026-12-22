@@ -2,48 +2,85 @@ import AVFoundation
 import Observation
 import StickerKit
 
-enum AudioChoice: String, CaseIterable, Identifiable {
-    case none = "Nessuno", video = "Dal video", file = "Da file"
+enum AudioChoice: String, Codable, CaseIterable, Identifiable {
+    case none, video, file
     var id: Self { self }
+    var title: String {
+        switch self {
+        case .none: "Nessuno"
+        case .video: "Dal video"
+        case .file: "Da file"
+        }
+    }
 }
 
-/// Plays the exact Opus file that WhatsApp will receive.
+/// Plays the exact Opus file that WhatsApp will receive, or loose samples while a finger looks for the right moment.
 @MainActor @Observable
-final class SoundPlayer: NSObject, AVAudioPlayerDelegate {
+final class SoundPlayer {
     private(set) var isPlaying = false
-    @ObservationIgnored private var player: AVAudioPlayer?
-    var time: Double { player?.currentTime ?? 0 }
+    @ObservationIgnored private let engine = AVAudioEngine()
+    @ObservationIgnored private let node = AVAudioPlayerNode()
+    @ObservationIgnored private var turn = 0
+    @ObservationIgnored private var observers: [any NSObjectProtocol] = []
+    private static let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1)!
+
+    init() {
+        engine.attach(node)
+        // Headphones unplugged or a phone call: the engine has already stopped by itself.
+        for name in [Notification.Name.AVAudioEngineConfigurationChange, AVAudioSession.interruptionNotification] {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.stop() }
+            })
+        }
+    }
+
+    isolated deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+
+    var time: Double {
+        guard isPlaying, let now = node.lastRenderTime, let own = node.playerTime(forNodeTime: now) else { return 0 }
+        return max(0, Double(own.sampleTime) / own.sampleRate)
+    }
 
     func play(_ url: URL) throws {
-        stop()
-        try AVAudioSession.sharedInstance().setCategory(.playback)
-        let player = try AVAudioPlayer(contentsOf: Self.decoded(url))
-        player.delegate = self
-        guard player.play() else { throw StickerError("Non riesco a riprodurre il suono.") }
-        self.player = player
+        let file = try AVAudioFile(forReading: url)
+        guard file.processingFormat == Self.format,
+              let buffer = AVAudioPCMBuffer(pcmFormat: Self.format, frameCapacity: AVAudioFrameCount(file.length))
+        else { throw StickerError("Non riesco a riprodurre il suono.") }
+        try file.read(into: buffer)
+        try play(buffer)
+    }
+
+    /// 48 kHz mono.
+    func play(_ samples: [Float]) throws {
+        guard !samples.isEmpty, let buffer = AVAudioPCMBuffer(pcmFormat: Self.format, frameCapacity: AVAudioFrameCount(samples.count))
+        else { return stop() }
+        buffer.floatChannelData![0].update(from: samples, count: samples.count)
+        buffer.frameLength = AVAudioFrameCount(samples.count)
+        try play(buffer)
+    }
+
+    private func play(_ buffer: AVAudioPCMBuffer) throws {
+        turn += 1
+        node.stop()
+        if !engine.isRunning {
+            try AVAudioSession.sharedInstance().setCategory(.playback)
+            engine.connect(node, to: engine.mainMixerNode, format: Self.format)
+            do { try engine.start() } catch { isPlaying = false; throw error }
+        }
+        let mine = turn
+        node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            Task { @MainActor in if let self, self.turn == mine { self.stop() } }
+        }
+        node.play()
         isPlaying = true
     }
 
-    /// AVAudioPlayer opens Ogg Opus but refuses to start it, so it gets the decoded samples.
-    private static func decoded(_ url: URL) throws -> URL {
-        let opus = try AVAudioFile(forReading: url)
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: opus.processingFormat, frameCapacity: AVAudioFrameCount(opus.length))
-        else { throw StickerError("Non riesco a riprodurre il suono.") }
-        try opus.read(into: buffer)
-        let copy = URL.temporaryDirectory.appendingPathComponent("ascolto.caf")
-        try AVAudioFile(forWriting: copy, settings: opus.processingFormat.settings).write(from: buffer)
-        return copy
-    }
-
     func stop() {
-        player?.stop()
-        player = nil
+        turn += 1
+        guard isPlaying else { return }
+        node.stop()
+        engine.pause()
         isPlaying = false
-    }
-
-    nonisolated func audioPlayerDidFinishPlaying(_ finished: AVAudioPlayer, successfully flag: Bool) {
-        let id = ObjectIdentifier(finished)
-        Task { @MainActor in if let player, ObjectIdentifier(player) == id { stop() } }
     }
 }
 
@@ -59,7 +96,7 @@ final class EditorModel {
     let source: SourceMedia
     var layout: StickerLayout
     var trim: ClipRange { didSet { soundBytes = nil } }
-    var audio: AudioChoice = .none { didSet { soundBytes = nil; sound.stop() } }
+    var audio: AudioChoice = .none { didSet { soundBytes = nil; stopSound() } }
     var audioFile: URL?
     private var audioFileDuration = 0.0
     private var filePick = ClipRange(start: 0, length: 0)
@@ -71,15 +108,34 @@ final class EditorModel {
 
     static let limits = 0.3...Limits.maxDuration
 
-    init(source: SourceMedia) {
+    /// The sticker being changed was saved before its original was kept: the finished one is all there is.
+    let lacksOriginal: Bool
+
+    init(_ opened: EditorSource) {
+        let source = opened.media
         self.source = source
-        layout = .fill(for: source.size)
-        trim = ClipRange(start: 0, length: min(source.duration, 6))
+        lacksOriginal = opened.sticker != nil && opened.edit == nil
+        layout = lacksOriginal ? StickerLayout() : .fill(for: source.size)
+        trim = ClipRange(start: 0, length: min(source.duration, lacksOriginal ? Limits.maxDuration : 6))
+        audioFile = opened.audioFile
+        audioFileDuration = opened.audioDuration
+        filePick = ClipRange(start: 0, length: min(opened.audioDuration, Limits.maxDuration))
         player = source.asset.map { AVPlayer(playerItem: AVPlayerItem(asset: $0)) }
-        player?.isMuted = true
         // Fine enough that ten seconds of film show six different frames.
         let count = source.isStill ? 0 : min(600, max(1, Int((source.duration / min(source.duration, Limits.maxDuration) * 6).rounded(.up))))
         thumbnailStep = source.duration / Double(max(count, 1))
+        if let edit = opened.edit {
+            layout = edit.layout
+            trim = edit.trim
+            audio = edit.audio
+            filePick = edit.filePick ?? filePick
+            videoPick = edit.videoPick
+        } else if opened.audioFile != nil {
+            audio = .file
+        }
+        emojis = opened.sticker?.emojis.joined() ?? ""
+        accessibilityText = opened.sticker?.accessibilityText ?? ""
+        player?.isMuted = true
         endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in
             let item = note.object as? AVPlayerItem
             MainActor.assumeIsolated {
@@ -127,7 +183,7 @@ final class EditorModel {
 
     /// Shows the exact frame at `time`, for as long as the finger rests there.
     func scrub(to time: Double) {
-        sound.stop()
+        stopSound()
         // The end of a piece is where the next frame starts: show the last one that is in it.
         let time = min(max(time, 0), max(0, source.duration - 1 / 30))
         scrubTime = time
@@ -164,7 +220,7 @@ final class EditorModel {
     func pause() {
         isPaused = true
         player?.pause()
-        sound.stop()
+        stopSound()
     }
 
     func resume() {
@@ -214,6 +270,32 @@ final class EditorModel {
         }
     }
 
+    // MARK: Smoothness
+
+    /// nil until the first measure is ready.
+    private(set) var smoothness: Smoothness?
+
+    struct SmoothnessKey: Equatable { let trim: ClipRange, layout: StickerLayout, isScrubbing: Bool }
+    var smoothnessKey: SmoothnessKey { SmoothnessKey(trim: trim, layout: layout, isScrubbing: scrubTime != nil) }
+
+    /// During a drag the last measure still answers for the new length.
+    func measureSmoothness() async {
+        guard scrubTime == nil, !source.isStill else { return }
+        do {
+            try await Task.sleep(for: .seconds(0.3))
+            let measured = try await WebPAnimator.smoothness(source: source, layout: layout, start: trim.start, duration: trim.length)
+            try Task.checkCancellation()
+            smoothness = measured
+        } catch {}  // cancelled by a newer choice; a file that can't be read says so in the preview
+    }
+
+    /// Same start, unless the media ends first.
+    func setLength(_ length: Double) {
+        stopSound()
+        trim = ClipRange(start: trim.start, length: length).moved(to: trim.start, duration: source.duration)
+        playLoop()
+    }
+
     // MARK: Sound
 
     let sound = SoundPlayer()
@@ -227,15 +309,61 @@ final class EditorModel {
         }
     }
     var audioDuration: Double { audio == .file ? audioFileDuration : source.duration }
+    /// A sound never outlasts its animation.
+    var longestSound: Double { source.isStill ? Limits.maxDuration : trim.length }
     var audioPick: ClipRange {
-        get { audio == .file ? filePick : videoPick ?? trim }
+        get { (audio == .file ? filePick : videoPick ?? trim).capped(to: longestSound, duration: audioDuration) }
         set {
-            if audio == .file { filePick = newValue } else { videoPick = newValue }
+            var kept = newValue
+            // Only moved: keep the length asked for, so the sound grows back when the animation does.
+            if abs(newValue.length - audioPick.length) < 0.001 {
+                kept.length = max(kept.length, audio == .file ? filePick.length : videoPick?.length ?? 0)
+            }
+            if audio == .file { filePick = kept } else { videoPick = kept }
             soundBytes = nil
         }
     }
     var waveform: Waveform? { audioURL.flatMap { waveforms[$0] } }
-    var soundPlayhead: Double? { sound.isPlaying ? audioPick.start + sound.time : nil }
+    var soundPlayhead: Double? { sound.isPlaying ? soundStart + sound.time : nil }
+    @ObservationIgnored private var soundStart = 0.0
+    @ObservationIgnored private var scrubJob: Task<Void, Never>?
+    @ObservationIgnored private var toHear: ClipRange?
+
+    func stopSound() {
+        scrubJob?.cancel()
+        scrubJob = nil
+        sound.stop()
+    }
+
+    /// Changes the piece while a finger moves it, and plays it from under the finger: its start, or its last second when the end moves.
+    func scrubSound(_ range: ClipRange, at time: Double) {
+        audioPick = range
+        let start = time > range.start ? max(range.start, range.end - 1) : range.start
+        toHear = ClipRange(start: start, length: range.end - start)
+        guard scrubJob == nil, let url = audioURL else { return }
+        sound.stop()
+        scrubJob = Task { [weak self] in
+            var heard: ClipRange?
+            while !Task.isCancelled {
+                guard let self else { return }
+                if let piece = toHear, piece != heard {
+                    heard = piece
+                    let samples = try? await Self.samples(from: url, piece)
+                    guard !Task.isCancelled else { return }
+                    soundStart = piece.start
+                    try? sound.play(samples ?? [])  // the error shows when the finger lifts
+                    // Long enough to recognise a syllable before jumping to the next place.
+                    try? await Task.sleep(for: .seconds(0.09))
+                } else {
+                    try? await Task.sleep(for: .seconds(0.015))
+                }
+            }
+        }
+    }
+
+    @concurrent private static func samples(from url: URL, _ piece: ClipRange) async throws -> [Float] {
+        StickerAudio.process(try await StickerAudio.samples(from: url, start: piece.start, duration: piece.length))
+    }
 
     func matchSoundToTrim() {
         videoPick = nil
@@ -246,7 +374,7 @@ final class EditorModel {
         let duration = try await StickerAudio.duration(of: url)
         audioFile = url
         audioFileDuration = duration
-        filePick = ClipRange(start: 0, length: min(duration, Limits.maxDuration, source.isStill ? 5 : max(trim.length, 1)))
+        filePick = ClipRange(start: 0, length: min(duration, source.isStill ? 5 : Limits.maxDuration))
         soundBytes = nil
     }
 
@@ -280,15 +408,21 @@ final class EditorModel {
         let pick = audioPick, url = audioURL
         guard let data = try await makeSound() else { return }
         // Something else was chosen while this one was being prepared.
-        guard pick == audioPick, url == audioURL, scrubTime == nil, !isPaused else { return }
+        guard pick == audioPick, url == audioURL, scrubTime == nil, scrubJob == nil, !isPaused else { return }
         soundBytes = data.count
         let file = URL.temporaryDirectory.appendingPathComponent("ascolto.opus")
         try data.write(to: file)
+        soundStart = pick.start
         try sound.play(file)
         playLoop()
     }
 
     // MARK: Result
+
+    var edit: StickerEdit {
+        StickerEdit(layout: layout, trim: trim, audio: audio, filePick: audio == .file ? filePick : nil, videoPick: videoPick,
+                    source: source.url.lastPathComponent, audioFile: audio == .file ? audioFile?.lastPathComponent : nil)
+    }
 
     /// The files exactly as they will be saved and sent.
     func render(progress: @escaping @Sendable (Double) -> Void) async throws -> RenderedSticker {

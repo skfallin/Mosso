@@ -242,6 +242,11 @@ final class FrameEncoder: @unchecked Sendable {
         return sizes[0] + sizes.dropFirst().reduce(0, +) * (steps.count - 1) / max(1, sample.count)
     }
 
+    /// Size of each step.
+    func sizes(_ steps: [Step], quality: Int) throws -> [Int] {
+        try encode(steps, at: Array(steps.indices), quality: quality).map { $0.data.count + 24 }
+    }
+
     /// `interval` is the time between two source frames, in milliseconds.
     func encode(_ steps: [Step], interval: Double, endMs: Int, quality: Int) throws -> Data {
         let pieces = try encode(steps, at: Array(steps.indices), quality: quality)

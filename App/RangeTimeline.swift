@@ -12,6 +12,7 @@ struct TimeScale {
 
 /// Chooses a piece of a video or a sound. The piece sits in a frame with two handles; ten seconds fill the width,
 /// so a longer media slides under the frame, and a map of the whole of it appears below.
+/// A handle pushed towards the edge pulls the film along, so one drag reaches the longest piece.
 struct RangeTimeline<Strip: View>: View {
     let name: String
     let range: ClipRange
@@ -25,19 +26,21 @@ struct RangeTimeline<Strip: View>: View {
     @ViewBuilder let strip: (TimeScale) -> Strip
 
     private enum Part { case start, end, all }
-    @State private var drag: (part: Part, range: ClipRange, origin: Double)?
+    @State private var drag: (part: Part, range: ClipRange, origin: Double, room: Double)?
+    /// How far the film slid under the handle being dragged, in points.
+    @State private var slid = 0.0
     @GestureState private var touching = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let height: CGFloat = 60
     private let inset: CGFloat = 28
     private let handleWidth: CGFloat = 16
-    private var isLong: Bool { duration > limits.upperBound }
+    private var isLong: Bool { duration > Limits.maxDuration }
 
     var body: some View {
         VStack(spacing: 10) {
             GeometryReader { geo in
-                let pps = max(1, geo.size.width - 2 * inset) / max(min(duration, limits.upperBound), 0.01)
+                let pps = max(1, geo.size.width - 2 * inset) / max(min(duration, Limits.maxDuration), 0.01)
                 Sliding(origin: origin(width: geo.size.width, pps: pps)) { origin in
                     stage(TimeScale(origin: origin, pointsPerSecond: pps), width: geo.size.width)
                 }
@@ -50,7 +53,7 @@ struct RangeTimeline<Strip: View>: View {
         .onChange(of: touching) { _, now in
             // Also runs when the system takes the touch away, which skips onEnded.
             guard !now, drag != nil else { return }
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { drag = nil }
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { drag = nil; slid = 0 }
             onEnd()
         }
         .sensoryFeedback(.selection, trigger: drag == nil) { _, idle in !idle }
@@ -59,8 +62,8 @@ struct RangeTimeline<Strip: View>: View {
 
     private func origin(width: CGFloat, pps: Double) -> Double {
         guard isLong else { return -inset / pps }
-        // While a handle moves the film holds still, so the handle stays under the finger.
-        if let drag, drag.part != .all { return drag.origin }
+        // While a handle moves it stays under the finger, whatever the length.
+        if let drag, drag.part != .all { return drag.origin + slid / pps }
         return range.start + range.length / 2 - width / 2 / pps
     }
 
@@ -106,10 +109,21 @@ struct RangeTimeline<Strip: View>: View {
             .onChanged { value in
                 if drag == nil {
                     let scale = TimeScale(origin: origin(width: width, pps: pps), pointsPerSecond: pps)
-                    drag = (part(at: value.startLocation.x, scale), range, scale.origin)
+                    let part = part(at: value.startLocation.x, scale)
+                    // The handle stops where a ten-second piece would, and the finger must not run off the screen.
+                    let room = part == .start ? min(scale.x(range.start) - inset, value.startLocation.x - 8)
+                        : min(width - inset - scale.x(range.end), width - 8 - value.startLocation.x)
+                    drag = (part, range, scale.origin, max(0, room))
                 }
                 guard let drag else { return }
-                let dt = value.translation.width / pps
+                var dt = value.translation.width / pps
+                if isLong, drag.part != .all {
+                    let side: Double = drag.part == .start ? -1 : 1
+                    let available = drag.part == .start ? drag.range.start : duration - drag.range.end
+                    let needed = min(limits.upperBound - drag.range.length, available) * pps
+                    slid = side * ClipRange.filmShift(travel: side * value.translation.width, room: drag.room, needed: needed)
+                    dt += slid / pps
+                }
                 switch drag.part {
                 case .start:
                     let new = drag.range.withStart(drag.range.start + dt, limits: limits)
@@ -150,7 +164,7 @@ struct RangeTimeline<Strip: View>: View {
                 DragGesture(minimumDistance: 0)
                     .updating($touching) { _, state, _ in state = true }
                     .onChanged { value in
-                        if drag == nil { drag = (.all, range, 0) }
+                        if drag == nil { drag = (.all, range, 0, 0) }
                         let new = range.moved(to: scale.time(value.location.x) - range.length / 2, duration: duration)
                         onChange(new, new.start)
                     }
