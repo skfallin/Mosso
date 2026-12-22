@@ -13,7 +13,7 @@ public enum StickerAudio {
 
     /// Ready-to-send sound data for the given range of `url`.
     public static func makeSound(from url: URL, start: Double, duration: Double) async throws -> Data {
-        let raw = try await samples(from: url, start: start, duration: min(duration, Limits.maxDuration))
+        let raw = try await samples(from: url, start: start, duration: min(duration, Limits.maxSoundDuration))
         guard raw.count > Int(OggOpus.sampleRate / 10) else { throw StickerError("Il tratto audio scelto è troppo corto.") }
         let data = try OggOpus.encode(process(raw))
         guard data.count <= Limits.soundBytes else { throw StickerError("Il suono supera 256 KB.") }

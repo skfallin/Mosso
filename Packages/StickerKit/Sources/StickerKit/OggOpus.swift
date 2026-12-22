@@ -44,10 +44,45 @@ public enum OggOpus {
             if status == .endOfStream || out.packetCount == 0 { break }
         }
         guard packets.count * frameSize >= preSkip + samples.count else { throw StickerError("Codifica Opus incompleta.") }
-        return mux(packets: packets, preSkip: preSkip, sampleCount: samples.count)
+        return fitted(packets: packets, preSkip: preSkip, sampleCount: samples.count, serial: .random(in: 1...UInt32.max))
     }
 
-    static func mux(packets: [Data], preSkip: Int, sampleCount: Int, serial: UInt32 = .random(in: 1...UInt32.max)) -> Data {
+    /// The same sound within WhatsApp's limit, without re-encoding. Only reads files written by `mux`; anything else comes back as it is.
+    public static func repaired(_ data: Data) -> Data {
+        let b = [UInt8](data)
+        func le(_ at: Int, _ count: Int) -> UInt64 { (0..<count).reduce(0) { $0 | UInt64(b[at + $1]) << (8 * $1) } }
+        var packets: [Data] = []
+        var granule: UInt64 = 0
+        var i = 0
+        while i < b.count {
+            guard i + 27 <= b.count, b[i..<i + 4].elementsEqual("OggS".utf8), i + 27 + Int(b[i + 26]) <= b.count else { return data }
+            granule = le(i + 6, 8)
+            var at = i + 27 + Int(b[i + 26])
+            var length = 0
+            for lace in b[(i + 27)..<at] {
+                length += Int(lace)
+                guard lace < 255 else { continue }
+                guard at + length <= b.count else { return data }
+                packets.append(Data(b[at..<at + length]))
+                at += length
+                length = 0
+            }
+            guard length == 0 else { return data }
+            i = at
+        }
+        guard packets.count > 2, packets[0].count == 19, packets[0].starts(with: "OpusHead".utf8), granule < UInt32.max else { return data }
+        let preSkip = Int(packets[0][10]) | Int(packets[0][11]) << 8
+        guard Int(granule) > preSkip else { return data }
+        return fitted(packets: Array(packets.dropFirst(2)), preSkip: preSkip, sampleCount: Int(granule) - preSkip, serial: UInt32(le(14, 4)))
+    }
+
+    private static func fitted(packets: [Data], preSkip: Int, sampleCount: Int, serial: UInt32) -> Data {
+        let total = preSkip + min(sampleCount, Int(Limits.maxSoundDuration * sampleRate))
+        return mux(packets: Array(packets.prefix((total + frameSize - 1) / frameSize)), total: total, preSkip: preSkip, serial: serial)
+    }
+
+    /// `total` is the decoded length in samples, encoder delay (`preSkip`) included.
+    static func mux(packets: [Data], total: Int, preSkip: Int, serial: UInt32) -> Data {
         var head = Data("OpusHead".utf8)
         head.append(1)                       // version
         head.append(1)                       // channels
@@ -84,7 +119,7 @@ public enum OggOpus {
             }
             let last = index == packets.count
             // Granule counts decoded samples including pre-skip; the last page trims the encoder padding.
-            let granule = last ? UInt64(preSkip + sampleCount) : UInt64(index * frameSize)
+            let granule = last ? UInt64(total) : UInt64(index * frameSize)
             page(body, granule: granule, flags: last ? 0x04 : 0)
         }
         return out

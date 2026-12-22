@@ -9,6 +9,8 @@ public enum Limits {
     public static let traySize = 96
     public static let soundBytes = 256 * 1024
     public static let maxDuration = 10.0
+    /// WhatsApp counts the Opus encoder delay too (6.5 ms), so a full ten-second sound would be rejected.
+    public static let maxSoundDuration = 9.9
     public static let minStickers = 3
     public static let maxStickers = 30
     public static let maxEmojis = 3

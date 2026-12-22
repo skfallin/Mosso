@@ -63,6 +63,29 @@ func pages(_ d: Data) -> [OggPage] {
         #expect(data.count < Limits.soundBytes)
     }
 
+    /// WhatsApp rejects the whole pack when a sound, encoder delay included, goes over ten seconds.
+    @Test func tenSecondsStayUnderWhatsAppLimit() throws {
+        let p = pages(try OggOpus.encode(sine(seconds: 10)))
+        let last = try #require(p.last).granule
+        #expect(last < 480_000)
+        // Only the packets needed: the final trim is shorter than one packet.
+        #expect(p.dropFirst(2).reduce(0) { $0 + $1.packets } == Int(last + 959) / 960)
+    }
+
+    @Test func repairsSoundsSavedByOlderVersions() throws {
+        let packets = (0..<502).map { Data(repeating: UInt8($0 % 251), count: 200 + $0 % 100) }
+        // What older versions wrote for a ten-second sound: too long, with one packet too many.
+        let old = OggOpus.mux(packets: packets, total: 480_312, preSkip: 312, serial: 7)
+        #expect(pages(old).last?.granule == 480_312)
+        let fixed = OggOpus.repaired(old)
+        #expect(fixed == OggOpus.mux(packets: Array(packets.prefix(496)), total: 475_512, preSkip: 312, serial: 7))
+        #expect(OggOpus.repaired(fixed) == fixed)
+
+        let good = try OggOpus.encode(sine(seconds: 1.5))
+        #expect(OggOpus.repaired(good) == good)
+        #expect(OggOpus.repaired(Data("no".utf8)) == Data("no".utf8))
+    }
+
     @Test func coreAudioDecodesOutput() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("t-\(UUID()).opus")
         try OggOpus.encode(sine(seconds: 1)).write(to: url)

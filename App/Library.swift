@@ -104,7 +104,7 @@ final class Library {
         let stickers = try pack.stickers.map { s in
             PayloadSticker(webp: try Data(contentsOf: webpURL(s, in: pack.id)), emojis: s.emojis,
                            accessibilityText: s.accessibilityText,
-                           sound: s.hasSound ? try Data(contentsOf: soundURL(s, in: pack.id)) : nil)
+                           sound: s.hasSound ? OggOpus.repaired(try Data(contentsOf: soundURL(s, in: pack.id))) : nil)
         }
         guard let first = pack.stickers.first,
               let poster = UIImage(contentsOfFile: posterURL(first, in: pack.id).path)?.cgImage,
