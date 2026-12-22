@@ -127,7 +127,7 @@ func pages(_ d: Data) -> [OggPage] {
         #expect(out.webp.count <= Limits.animatedBytes)
         #expect(WebPAnimator.isAnimated(out.webp))
         let image = try #require(CGImageSourceCreateWithData(out.webp as CFData, nil))
-        #expect(CGImageSourceGetCount(image) > 10)
+        #expect(CGImageSourceGetCount(image) >= 40) // at least 20 fps
         let props = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as! [CFString: Any]
         #expect(props[kCGImagePropertyPixelWidth] as? Int == 512)
         #expect(out.poster.width == 512)
@@ -149,6 +149,29 @@ func pages(_ d: Data) -> [OggPage] {
         #expect(abs(source.duration - 0.6) < 0.01)
         let out = try await WebPAnimator.makeSticker(source: source, layout: .fill(for: source.size), start: 0, duration: source.duration)
         #expect(WebPAnimator.isAnimated(out.webp))
+    }
+
+    @Test func movingShapeLeavesNoTrail() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("t-\(UUID()).gif")
+        let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, 4, nil)!
+        for i in 0..<4 {
+            let ctx = CGContext(data: nil, width: 128, height: 128, bitsPerComponent: 8, bytesPerRow: 512,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            ctx.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+            ctx.fill(CGRect(x: i * 32, y: 48, width: 32, height: 32))
+            CGImageDestinationAddImage(dest, ctx.makeImage()!, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.2]] as CFDictionary)
+        }
+        #expect(CGImageDestinationFinalize(dest))
+        let source = try await SourceMedia.load(url)
+        let out = try await WebPAnimator.makeSticker(source: source, layout: StickerLayout(), start: 0, duration: source.duration)
+        let image = try #require(CGImageSourceCreateWithData(out.webp as CFData, nil))
+        let last = try #require(CGImageSourceCreateImageAtIndex(image, CGImageSourceGetCount(image) - 1, nil))
+        var pixels = [UInt8](repeating: 0, count: 4 * 4 * 4)
+        let ctx = CGContext(data: &pixels, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 16,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.draw(last, in: CGRect(x: 0, y: 0, width: 4, height: 4))
+        let opaque = (0..<4).map { x in (0..<4).map { y in Int(pixels[(y * 4 + x) * 4 + 3]) }.reduce(0, +) }
+        #expect(opaque[0] < 20 && opaque[1] < 20 && opaque[3] > 150)
     }
 
     @Test func payloadHasWhatsAppKeys() throws {

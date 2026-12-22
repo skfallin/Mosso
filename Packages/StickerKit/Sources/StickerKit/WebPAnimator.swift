@@ -11,10 +11,10 @@ public struct StickerOutput: @unchecked Sendable {
 /// Renders a clip into an animated WebP, or a photo into a static one, within WhatsApp's size limits.
 public enum WebPAnimator {
     static let side = Limits.canvas
-    /// Tried in order until the file fits: (keep every Nth frame, lossy quality).
-    static let attempts: [(stride: Int, quality: Float)] = [(1, 75), (1, 60), (1, 45), (2, 50), (2, 35), (3, 30), (4, 20)]
-    /// 120 frames ≈ 120 MB of RGBA at most, then the frame rate drops.
-    static let maxFrames = 120.0
+    /// How often a source frame is kept and the lowest quality worth it, smoothest first: below that, fewer and
+    /// cleaner frames look better. From a 30 fps video: 30, 20, 15, 12, 10, 7.5 and 5 fps.
+    static let paces: [(every: Double, minQuality: Int)] = [(1, 20), (1.5, 18), (2, 10), (2.5, 8), (3, 6), (4, 4), (6, 1)]
+    static let maxQuality = 90
 
     public static func makeSticker(source: SourceMedia, layout: StickerLayout, start: Double, duration: Double,
                                    progress: (Double) -> Void = { _ in }) async throws -> StickerOutput {
@@ -26,85 +26,67 @@ public enum WebPAnimator {
         }
         let length = min(duration, Limits.maxDuration, source.duration - start)
         guard length > 0.1 else { throw StickerError("Il tratto scelto è troppo corto.") }
-        let count = max(2, Int(length * min(15, maxFrames / length)))
-        let interval = length / Double(count)
-        let times = (0..<count).map { start + Double($0) * interval }
+        let rate = source.stickerRate
+        let count = max(2, Int(length * rate + 0.01))
+        // A little after each frame starts, so rounding never picks the one before.
+        let times = (0..<count).map { start + (Double($0) + 0.25) / rate }
         let maxPixel = min(2048, max(512, 512 * layout.scale)).rounded()
 
-        var frames: [Data] = []
+        let encoder = FrameEncoder(clip: layout.rect(for: source.size))
+        var read = 0
+        var first = Data()
         var poster: CGImage?
         try await source.forEachImage(at: times, maxPixel: maxPixel) { image in
             var pixels = Data(count: side * side * 4)
             pixels.withUnsafeMutableBytes { StickerRenderer.draw(image, size: source.size, layout: layout, into: $0.baseAddress!) }
             if poster == nil { poster = StickerRenderer.render(image, size: source.size, layout: layout) }
             unpremultiply(&pixels)
-            frames.append(pixels)
-            progress(0.4 * Double(frames.count) / Double(count))
+            if read == 0 { first = pixels }
+            try encoder.add(pixels)
+            read += 1
+            progress(0.5 * Double(read) / Double(count))
         }
         guard let poster else { throw StickerError("Non riesco a leggere i fotogrammi.") }
 
         let endMs = Int((length * 1000).rounded(.down))
-        // Sizes fall along `attempts`: try the best first (short clips fit there), then binary-search the rest.
-        var steps = 0.0
-        func attempt(_ i: Int) throws -> Data? {
-            let a = attempts[i]
-            let picked = Swift.stride(from: 0, to: frames.count, by: a.stride).map { frames[$0] }
-            guard picked.count >= 2 else { return nil }
-            let data = try encode(picked, frameMs: interval * 1000 * Double(a.stride), endMs: endMs, quality: a.quality) { f in
-                progress(0.4 + 0.6 * min(0.99, (steps + f) / 4))
+        for (i, pace) in paces.enumerated() {
+            let steps = encoder.plan(Array(Set(Swift.stride(from: 0, to: Double(count), by: pace.every).map { Int($0) })).sorted())
+            // Nothing moves in this piece: it follows the static rules.
+            if steps.count < 2 { return StickerOutput(webp: try encodeStill(first), poster: poster) }
+            progress(0.5 + 0.05 * Double(i))
+            var sizes: [Int: Int] = [:]
+            func estimate(_ quality: Int) throws -> Int {
+                if let size = sizes[quality] { return size }
+                let size = try encoder.estimate(steps, quality: quality)
+                sizes[quality] = size
+                return size
             }
-            steps += 1
-            return data
+            guard try estimate(pace.minQuality) <= Limits.animatedBytes else { continue }
+            var best: Data?
+            var low = pace.minQuality, high = maxQuality
+            var target = Double(Limits.animatedBytes) * 0.98
+            for round in 0..<4 where low <= high {
+                // The best quality in range whose estimate fits.
+                var quality = low, top = high
+                while quality < top {
+                    let middle = (quality + top + 1) / 2
+                    if Double(try estimate(middle)) <= target { quality = middle } else { top = middle - 1 }
+                }
+                let data = try encoder.encode(steps, interval: 1000 / rate, endMs: endMs, quality: quality)
+                progress(0.85 + 0.03 * Double(round))
+                if data.count <= Limits.animatedBytes {
+                    best = data
+                    if data.count > Limits.animatedBytes * 95 / 100 { break }
+                    low = quality + 1
+                } else {
+                    high = quality - 1
+                }
+                // The estimate was off by this much: allow for it in the next round.
+                target = Double(Limits.animatedBytes) * 0.98 * Double(try estimate(quality)) / Double(data.count)
+            }
+            if let best { return StickerOutput(webp: best, poster: poster) }
         }
-        let first = try attempt(0)
-        // Nothing moves in this piece: libwebp merged every frame into one, so it follows the static rules.
-        if let first, !isAnimated(first) { return StickerOutput(webp: try encodeStill(frames[0]), poster: poster) }
-        if let first, first.count <= Limits.animatedBytes { return StickerOutput(webp: first, poster: poster) }
-        var lo = 1, hi = attempts.count - 1
-        var best: Data?
-        while lo <= hi {
-            let mid = (lo + hi) / 2
-            if let data = try attempt(mid), data.count <= Limits.animatedBytes { best = data; hi = mid - 1 } else { lo = mid + 1 }
-        }
-        if let best { return StickerOutput(webp: best, poster: poster) }
         throw StickerError("Lo sticker supera 500 KB anche alla qualità minima. Accorcia il tratto o ingrandisci meno.")
-    }
-
-    static func encode(_ frames: [Data], frameMs: Double, endMs: Int, quality: Float,
-                       progress: (Double) -> Void = { _ in }) throws -> Data {
-        let failure = StickerError("Codifica WebP non riuscita.")
-        var options = WebPAnimEncoderOptions()
-        guard WebPAnimEncoderOptionsInit(&options) != 0 else { throw failure }
-        options.anim_params.loop_count = 0
-        guard let encoder = WebPAnimEncoderNew(Int32(side), Int32(side), &options) else { throw failure }
-        defer { WebPAnimEncoderDelete(encoder) }
-        var config = WebPConfig()
-        guard WebPConfigInit(&config) != 0 else { throw failure }
-        config.quality = quality
-        config.method = 2
-
-        for (i, frame) in frames.enumerated() {
-            var picture = WebPPicture()
-            guard WebPPictureInit(&picture) != 0 else { throw failure }
-            picture.width = Int32(side)
-            picture.height = Int32(side)
-            picture.use_argb = 1
-            defer { WebPPictureFree(&picture) }
-            let imported = frame.withUnsafeBytes {
-                WebPPictureImportRGBA(&picture, $0.bindMemory(to: UInt8.self).baseAddress, Int32(side * 4))
-            }
-            let timestamp = Int32((Double(i) * frameMs).rounded())
-            guard imported != 0, WebPAnimEncoderAdd(encoder, &picture, timestamp, &config) != 0 else { throw failure }
-            progress(Double(i + 1) / Double(frames.count))
-        }
-        // WhatsApp caps the whole animation at 10 s; the closing timestamp sets the last frame's duration.
-        let end = min(Int((Double(frames.count) * frameMs).rounded()), endMs)
-        guard WebPAnimEncoderAdd(encoder, nil, Int32(end), nil) != 0 else { throw failure }
-        var webp = WebPData()
-        WebPDataInit(&webp)
-        defer { WebPDataClear(&webp) }
-        guard WebPAnimEncoderAssemble(encoder, &webp) != 0, let bytes = webp.bytes else { throw failure }
-        return Data(bytes: bytes, count: webp.size)
     }
 
     static func encodeStill(_ pixels: Data) throws -> Data {

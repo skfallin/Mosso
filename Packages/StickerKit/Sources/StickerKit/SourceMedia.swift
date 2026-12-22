@@ -13,14 +13,24 @@ public final class SourceMedia: @unchecked Sendable {
     /// Images only: decoded frames and the time each one starts.
     public let frames: [CGImage]
     let starts: [Double]
+    /// Videos only: the track's frames per second, 0 when unknown.
+    let frameRate: Double
+
+    /// Frames per second a sticker can use: the video's own, halved (or more) above 30. Slow sources and animated
+    /// images are read at 30, because repeated frames cost nothing.
+    var stickerRate: Double {
+        guard frameRate >= 10 else { return 30 }
+        return frameRate / (frameRate / 31).rounded(.up)
+    }
 
     public var isVideo: Bool { asset != nil }
     /// A photo: no timeline, the sticker doesn't move.
     public var isStill: Bool { asset == nil && frames.count == 1 }
 
-    init(url: URL, size: CGSize, duration: Double, hasAudio: Bool, asset: AVURLAsset?, frames: [CGImage] = [], starts: [Double] = []) {
+    init(url: URL, size: CGSize, duration: Double, hasAudio: Bool, asset: AVURLAsset?, frames: [CGImage] = [], starts: [Double] = [],
+         frameRate: Double = 0) {
         self.url = url; self.size = size; self.duration = duration; self.hasAudio = hasAudio
-        self.asset = asset; self.frames = frames; self.starts = starts
+        self.asset = asset; self.frames = frames; self.starts = starts; self.frameRate = frameRate
     }
 
     public static func load(_ url: URL) async throws -> SourceMedia {
@@ -31,13 +41,13 @@ public final class SourceMedia: @unchecked Sendable {
         guard let track = try await asset.loadTracks(withMediaType: .video).first else {
             throw StickerError("Questo file non contiene un video.")
         }
-        let (natural, transform) = try await track.load(.naturalSize, .preferredTransform)
+        let (natural, transform, frameRate) = try await track.load(.naturalSize, .preferredTransform, .nominalFrameRate)
         let rect = CGRect(origin: .zero, size: natural).applying(transform)
         let duration = try await asset.load(.duration).seconds
         let hasAudio = try await !asset.loadTracks(withMediaType: .audio).isEmpty
         guard duration > 0, rect.width > 0, rect.height > 0 else { throw StickerError("Il video sembra vuoto.") }
         return SourceMedia(url: url, size: CGSize(width: abs(rect.width), height: abs(rect.height)),
-                           duration: duration, hasAudio: hasAudio, asset: asset)
+                           duration: duration, hasAudio: hasAudio, asset: asset, frameRate: Double(frameRate))
     }
 
     static func loadImage(_ url: URL) throws -> SourceMedia {
