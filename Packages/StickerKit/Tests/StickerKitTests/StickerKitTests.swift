@@ -196,6 +196,51 @@ func pages(_ d: Data) -> [OggPage] {
         #expect(frames > 10)
     }
 
+    /// A rotated video whose offset doesn't match its size, as resized downloads often have.
+    @Test func proxyIgnoresAWrongRotationOffset() async throws {
+        let original = AVURLAsset(url: fixture("clip.mp4"))
+        let track = try #require(try await original.loadTracks(withMediaType: .video).first)
+        let natural = try await track.load(.naturalSize)
+        let url = URL.temporaryDirectory.appendingPathComponent("\(UUID()).mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let reader = try AVAssetReader(asset: original)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+        reader.add(output)
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: try await track.load(.formatDescriptions).first)
+        input.transform = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: natural.height * 2, ty: 0)
+        writer.add(input)
+        #expect(reader.startReading() && writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        while let sample = output.copyNextSampleBuffer() {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(2)) }
+            #expect(input.append(sample))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+
+        let source = try await SourceMedia.load(url)
+        let proxyURL = try #require(await source.makeScrubProxy())
+        defer { try? FileManager.default.removeItem(at: proxyURL) }
+        let proxy = try await SourceMedia.load(proxyURL)
+        #expect(source.size == CGSize(width: natural.height, height: natural.width) && proxy.size == source.size)
+        let (a, b) = (try await grays(source.asset!), try await grays(proxy.asset!))
+        let difference = zip(a, b).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) } / a.count
+        #expect(difference < 12, "mean difference \(difference)")
+    }
+
+    /// The first frame as 32x32 gray values.
+    private func grays(_ asset: AVAsset) async throws -> [UInt8] {
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        let image = try await generator.image(at: .zero).image
+        var out = [UInt8](repeating: 0, count: 32 * 32)
+        let context = try #require(CGContext(data: &out, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 32,
+                                             space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: 32, height: 32))
+        return out
+    }
+
     @Test func waveformCoversTheFile() async throws {
         let duration = try await StickerAudio.duration(of: fixture("tone.mp3"))
         var peaks: [Float] = []

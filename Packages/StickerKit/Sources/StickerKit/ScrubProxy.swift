@@ -18,14 +18,23 @@ extension SourceMedia {
 
     private func writeProxy(of asset: AVURLAsset, to url: URL) async throws {
         let failure = StickerError("Copia del video non riuscita.")
-        let tracks = try await asset.loadTracks(withMediaType: .video)
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw failure }
+        let (natural, transform) = try await track.load(.naturalSize, .preferredTransform)
+        // Resized files can keep the rotation offset of the original size: AVFoundation would widen the frame to fit it.
+        let origin = CGRect(origin: .zero, size: natural).applying(transform).origin
+        var layer = AVVideoCompositionLayerInstruction.Configuration(assetTrack: track)
+        layer.setTransform(transform.concatenating(CGAffineTransform(translationX: -origin.x, y: -origin.y)), at: .zero)
         var config = try await AVVideoComposition.Configuration(for: asset)
+        config.renderSize = size
+        config.instructions = [AVVideoCompositionInstruction(configuration: .init(
+            layerInstructions: [AVVideoCompositionLayerInstruction(configuration: layer)],
+            timeRange: CMTimeRange(start: .zero, duration: try await asset.load(.duration))))]
         config.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
         config.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
         config.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
 
         let reader = try AVAssetReader(asset: asset)
-        let output = AVAssetReaderVideoCompositionOutput(videoTracks: tracks, videoSettings: [
+        let output = AVAssetReaderVideoCompositionOutput(videoTracks: [track], videoSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
         ])
         output.videoComposition = AVVideoComposition(configuration: config)

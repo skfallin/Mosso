@@ -8,6 +8,11 @@ struct MossoApp: App {
     init() {
         // Muted previews must not stop the user's music.
         try? AVAudioSession.sharedInstance().setCategory(.ambient)
+        // Copies left behind when the app was closed from an open editor; nothing in there is needed across launches.
+        let temp = URL.temporaryDirectory
+        for file in (try? FileManager.default.contentsOfDirectory(at: temp, includingPropertiesForKeys: nil)) ?? [] {
+            try? FileManager.default.removeItem(at: file)
+        }
     }
 
     var body: some Scene {
