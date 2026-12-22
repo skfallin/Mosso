@@ -13,22 +13,22 @@
 <br />
 <div align="center">
   <a href="https://github.com/skfallin/Mosso">
-    <img src="images/logo.png" alt="Icona di Mosso" width="80" height="80">
+    <img src="images/logo.png" alt="Mosso icon" width="80" height="80">
   </a>
 
 <h3 align="center">Mosso</h3>
 
   <p align="center">
-    App per iPhone che trasforma video, GIF e foto in sticker per WhatsApp, anche con il suono.
+    An iPhone app that turns videos, GIFs and photos into WhatsApp stickers, with sound if you want it.
     <br />
-    <a href="#come-funziona"><strong>Leggi come funziona »</strong></a>
+    <a href="#how-it-works"><strong>See how it works »</strong></a>
     <br />
     <br />
-    <a href="#uso">Guarda le schermate</a>
+    <a href="#usage">View Screenshots</a>
     &middot;
-    <a href="https://github.com/skfallin/Mosso/issues/new?labels=bug">Segnala un bug</a>
+    <a href="https://github.com/skfallin/Mosso/issues/new?labels=bug">Report Bug</a>
     &middot;
-    <a href="https://github.com/skfallin/Mosso/issues/new?labels=enhancement">Proponi una funzione</a>
+    <a href="https://github.com/skfallin/Mosso/issues/new?labels=enhancement">Request Feature</a>
   </p>
 </div>
 
@@ -36,228 +36,231 @@
 
 <!-- TABLE OF CONTENTS -->
 <details>
-  <summary>Indice</summary>
+  <summary>Table of Contents</summary>
   <ol>
     <li>
-      <a href="#il-progetto">Il progetto</a>
+      <a href="#about-the-project">About The Project</a>
       <ul>
-        <li><a href="#come-funziona">Come funziona</a></li>
-        <li><a href="#realizzato-con">Realizzato con</a></li>
+        <li><a href="#how-it-works">How It Works</a></li>
+        <li><a href="#built-with">Built With</a></li>
       </ul>
     </li>
     <li>
-      <a href="#per-iniziare">Per iniziare</a>
+      <a href="#getting-started">Getting Started</a>
       <ul>
-        <li><a href="#prerequisiti">Prerequisiti</a></li>
-        <li><a href="#installazione">Installazione</a></li>
-        <li><a href="#test">Test</a></li>
+        <li><a href="#prerequisites">Prerequisites</a></li>
+        <li><a href="#installation">Installation</a></li>
+        <li><a href="#tests">Tests</a></li>
       </ul>
     </li>
-    <li><a href="#uso">Uso</a></li>
+    <li><a href="#usage">Usage</a></li>
     <li><a href="#roadmap">Roadmap</a></li>
-    <li><a href="#contribuire">Contribuire</a></li>
-    <li><a href="#licenza">Licenza</a></li>
-    <li><a href="#contatti">Contatti</a></li>
-    <li><a href="#ringraziamenti">Ringraziamenti</a></li>
+    <li><a href="#contributing">Contributing</a></li>
+    <li><a href="#license">License</a></li>
+    <li><a href="#contact">Contact</a></li>
+    <li><a href="#acknowledgments">Acknowledgments</a></li>
   </ol>
 </details>
 
 
 
 <!-- ABOUT THE PROJECT -->
-## Il progetto
+## About The Project
 
-[![Un pacchetto di sticker, l'editor e l'anteprima][product-screenshot]](#uso)
+[![A sticker pack, the editor and the preview][product-screenshot]](#usage)
 
-Scegli un video, tagli il pezzo che fa ridere, tieni l'audio se serve e lo mandi in chat come sticker. Mosso pensa ai limiti di WhatsApp: ridimensiona, comprime e controlla il peso prima che tu salvi.
+Pick a video, cut out the funny bit, keep the audio if it matters and send it to a chat as a sticker. Mosso takes care of WhatsApp's limits: it resizes, compresses and checks the file size before you save.
 
-* Accetta video, GIF e altre immagini animate, foto.
-* Il suono può arrivare dal video stesso, da un file audio o da un altro video.
-* Gli sticker si raccolgono in pacchetti da 30 al massimo, con nome e autore visibili in WhatsApp.
-* Ogni sticker resta modificabile: l'app conserva l'originale insieme alle scelte fatte nell'editor.
-* L'elaborazione avviene sull'iPhone. Non ci sono account né server.
-* L'interfaccia è in italiano e supporta VoiceOver, i caratteri ingranditi e la riduzione del movimento.
+* It accepts videos, GIFs and other animated images, and photos.
+* Sound can come from the video itself, an audio file or another video.
+* Stickers are grouped in packs of up to 30, with a name and author shown in WhatsApp.
+* Saved stickers stay editable, because the app keeps the original along with your editor choices.
+* All processing happens on the iPhone. There are no accounts and no servers.
+* It supports VoiceOver, larger text sizes and Reduce Motion.
 
-<p align="right">(<a href="#readme-top">torna su</a>)</p>
+The app's interface is in Italian only.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 
 
-### Come funziona
+### How It Works
 
-WhatsApp accetta solo sticker che rispettano misure precise. Questi sono i valori che Mosso applica, raccolti in [`Limits.swift`](Packages/StickerKit/Sources/StickerKit/Limits.swift):
+WhatsApp only accepts stickers that meet exact requirements. These are the values Mosso applies, collected in [`Limits.swift`](Packages/StickerKit/Sources/StickerKit/Limits.swift):
 
-| Elemento | Limite |
+| Item | Limit |
 | --- | --- |
-| Area dello sticker | 512 × 512 pixel, con 16 pixel di margine consigliato |
-| Sticker animato | 500 KB, 10 secondi |
-| Sticker fermo | 100 KB |
-| Suono | 256 KB, 9,9 secondi |
-| Pacchetto | da 3 a 30 sticker |
-| Emoji | fino a 3 per sticker |
+| Sticker canvas | 512 × 512 pixels, with a recommended 16-pixel margin |
+| Animated sticker | 500 KB, 10 seconds |
+| Static sticker | 100 KB |
+| Sound | 256 KB, 9.9 seconds |
+| Pack | 3 to 30 stickers |
+| Emoji | up to 3 per sticker |
 
-Per restare nei 500 KB l'app crea un WebP animato in cui ridisegna soltanto i blocchi che cambiano da un fotogramma all'altro. Poi cerca la combinazione di fluidità e qualità che sfrutta meglio lo spazio disponibile, da 30 fotogrammi al secondo in giù.
+To stay within 500 KB, the app creates an animated WebP that redraws only the blocks that change from one frame to the next. It then looks for the mix of frame rate and quality that makes the best use of the available space, starting from 30 frames per second.
 
-Il suono diventa Ogg Opus mono a 48 kHz, con il volume uniformato e una breve dissolvenza ai bordi. Il pacchetto finito passa a WhatsApp attraverso gli appunti del telefono, che si svuotano dopo 60 secondi.
+Sound is converted to 48 kHz mono Ogg Opus, with its volume evened out and a short fade at each end. The finished pack is handed to WhatsApp through the phone's clipboard, where it expires after 60 seconds.
 
-Il codice è diviso in due parti:
+The code is split in two:
 
-* [`App/`](App) contiene l'interfaccia SwiftUI, l'editor e la libreria dei pacchetti.
-* [`Packages/StickerKit/`](Packages/StickerKit) legge i media, crea WebP e Opus e prepara i dati per WhatsApp. Ha i suoi test e non dipende dall'interfaccia.
+* [`App/`](App) holds the SwiftUI interface, the editor and the pack library.
+* [`Packages/StickerKit/`](Packages/StickerKit) reads media, creates WebP and Opus files and prepares the data for WhatsApp. It has its own tests and doesn't depend on the interface.
 
-<p align="right">(<a href="#readme-top">torna su</a>)</p>
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 
 
-### Realizzato con
+### Built With
 
 * [![Swift][Swift-badge]][Swift-url]
 * [![SwiftUI][SwiftUI-badge]][SwiftUI-url]
 * [![Xcode][Xcode-badge]][Xcode-url]
 * [![libwebp][libwebp-badge]][libwebp-url]
 
-<p align="right">(<a href="#readme-top">torna su</a>)</p>
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 
 
 <!-- GETTING STARTED -->
-## Per iniziare
+## Getting Started
 
-Mosso si compila con Xcode e si installa sul proprio iPhone.
+You build Mosso with Xcode and install it on your own iPhone.
 
-### Prerequisiti
+### Prerequisites
 
-* un Mac con Xcode 26 o successivo
-* un iPhone con iOS 26 o successivo
-* WhatsApp installato sull'iPhone; per gli sticker con suono serve la versione 2.26.48.23 o una più recente
-* un account Apple aggiunto a Xcode, per firmare l'app
+* a Mac with Xcode 26 or later
+* an iPhone with iOS 26 or later
+* WhatsApp installed on the iPhone; stickers with sound need version 2.26.48.23 or later
+* an Apple account added to Xcode, to sign the app
 
-### Installazione
+### Installation
 
-1. Clona il repository
+1. Clone the repo
    ```sh
    git clone https://github.com/skfallin/Mosso.git
    cd Mosso
    ```
-2. Apri il progetto. Xcode scarica da solo libwebp, l'unica dipendenza esterna
+2. Open the project. Xcode downloads libwebp, the only external dependency, by itself
    ```sh
    open Mosso.xcodeproj
    ```
-3. Seleziona il target **Mosso**, apri **Signing & Capabilities** e scegli il tuo team. Se Xcode segnala che l'identificativo `app.mosso.ios` non è disponibile, sostituiscilo con uno tuo.
-4. Collega l'iPhone, selezionalo come destinazione e premi **Run**.
+3. Select the **Mosso** target, open **Signing & Capabilities** and choose your team. If Xcode says the `app.mosso.ios` identifier is not available, replace it with one of your own.
+4. Connect the iPhone, select it as the destination and press **Run**.
 
-Il progetto Xcode è generato da [`project.yml`](project.yml). Se aggiungi file o cambi le impostazioni, rigeneralo con [XcodeGen](https://github.com/yonaskolb/XcodeGen):
+The Xcode project is generated from [`project.yml`](project.yml). If you add files or change settings, regenerate it with [XcodeGen](https://github.com/yonaskolb/XcodeGen):
 
 ```sh
 brew install xcodegen
 xcodegen generate
 ```
 
-### Test
+### Tests
 
-I test riguardano StickerKit e girano sul Mac, con macOS 26 o successivo:
+The tests cover StickerKit and run on a Mac with macOS 26 or later:
 
 ```sh
 cd Packages/StickerKit
 swift test
 ```
 
-<p align="right">(<a href="#readme-top">torna su</a>)</p>
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 
 
 <!-- USAGE EXAMPLES -->
-## Uso
+## Usage
 
-1. Tocca **+** e scegli un file dalla libreria foto o dall'app File. Puoi partire da uno sticker singolo oppure creare prima un pacchetto.
-2. Nell'editor trascina e pizzica l'immagine per inquadrarla. In **Taglio** le maniglie decidono inizio e fine, mentre l'app stima quanto sarà fluido il risultato.
-3. In **Audio** scegli se tenere il suono del video, prenderlo da un altro file o lasciare lo sticker muto. L'onda aiuta a trovare il punto giusto.
-4. In **Dettagli** aggiungi fino a 3 emoji e una descrizione per chi usa VoiceOver.
-5. Tocca **Anteprima** per vedere lo sticker in una chat chiara o scura e controllarne il peso, poi **Salva**.
-6. Dal pacchetto tocca **Aggiungi a WhatsApp** e conferma.
+Button names are given as they appear in the app, with a translation.
+
+1. Tap **+** and choose a file from your photo library or the Files app. You can start with a single sticker or create a pack first.
+2. In the editor, drag and pinch the image to frame it. Under **Taglio** (Trim), the handles set the start and end while the app estimates how smooth the result will be.
+3. Under **Audio**, keep the video's sound, take it from another file or leave the sticker silent. The waveform helps you find the right spot.
+4. Under **Dettagli** (Details), add up to 3 emoji and a description for VoiceOver users.
+5. Tap **Anteprima** (Preview) to see the sticker in a light or dark chat and check its size, then **Salva** (Save).
+6. From the pack, tap **Aggiungi a WhatsApp** (Add to WhatsApp) and confirm.
 
 <table>
   <tr>
-    <td align="center"><img src="images/taglio.png" alt="Editor con la linea del tempo e la stima dei fotogrammi al secondo" width="200"><br />Taglio</td>
-    <td align="center"><img src="images/audio.png" alt="Scelta del suono sull'onda audio" width="200"><br />Audio</td>
-    <td align="center"><img src="images/dettagli.png" alt="Campi per le emoji e la descrizione" width="200"><br />Dettagli</td>
-    <td align="center"><img src="images/anteprima.png" alt="Anteprima in chat con il peso di animazione e suono" width="200"><br />Anteprima</td>
+    <td align="center"><img src="images/taglio.png" alt="Editor with the timeline and the estimated frames per second" width="200"><br />Trim</td>
+    <td align="center"><img src="images/audio.png" alt="Choosing the sound on the waveform" width="200"><br />Audio</td>
+    <td align="center"><img src="images/dettagli.png" alt="Emoji and description fields" width="200"><br />Details</td>
+    <td align="center"><img src="images/anteprima.png" alt="Chat preview with the size of the animation and sound" width="200"><br />Preview</td>
   </tr>
 </table>
 
-Per cambiare uno sticker già salvato tienilo premuto e scegli **Modifica**. Dallo stesso menu puoi condividerlo come file o eliminarlo. Dopo una modifica il pacchetto va aggiunto di nuovo a WhatsApp.
+To change a saved sticker, touch and hold it and choose **Modifica** (Edit). The same menu lets you share it as a file or delete it. After an edit, add the pack to WhatsApp again.
 
-WhatsApp chiede almeno 3 sticker per pacchetto: se ne hai fatti meno, Mosso ripete quelli che ci sono fino ad arrivare a 3.
+WhatsApp requires at least 3 stickers per pack. If you have made fewer, Mosso repeats the ones you have until there are 3.
 
-<p align="right">(<a href="#readme-top">torna su</a>)</p>
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 
 
 <!-- ROADMAP -->
 ## Roadmap
 
-- [x] Sticker da video, GIF e foto
-- [x] Suono dal video o da un file
-- [x] Modifica degli sticker già salvati
-- [ ] Correggere l'errore «Non riesco a leggere i fotogrammi del video», che compare con i video la cui traccia non parte esattamente da zero
+- [x] Stickers from videos, GIFs and photos
+- [x] Sound from the video or from a file
+- [x] Editing saved stickers
 
-Le altre proposte e i problemi noti sono nelle [issue aperte](https://github.com/skfallin/Mosso/issues).
+See the [open issues](https://github.com/skfallin/Mosso/issues) for proposed features and known issues.
 
-<p align="right">(<a href="#readme-top">torna su</a>)</p>
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 
 
 <!-- CONTRIBUTING -->
-## Contribuire
+## Contributing
 
-Correzioni e idee sono benvenute. Per un problema o una proposta basta aprire una issue; se vuoi mandare del codice:
+Fixes and ideas are welcome. To report a problem or suggest something, open an issue. To send code:
 
-1. Fai un fork del progetto
-2. Crea un branch (`git checkout -b feature/NuovaFunzione`)
-3. Esegui i test e fai il commit (`git commit -m 'Aggiunge NuovaFunzione'`)
-4. Pubblica il branch (`git push origin feature/NuovaFunzione`)
-5. Apri una pull request
+1. Fork the project
+2. Create your branch (`git checkout -b feature/NewFeature`)
+3. Run the tests and commit your changes (`git commit -m 'Add NewFeature'`)
+4. Push the branch (`git push origin feature/NewFeature`)
+5. Open a pull request
 
-<p align="right">(<a href="#readme-top">torna su</a>)</p>
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-### Chi ha contribuito
+### Top contributors:
 
 <a href="https://github.com/skfallin/Mosso/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=skfallin/Mosso" alt="Contributori di Mosso" />
+  <img src="https://contrib.rocks/image?repo=skfallin/Mosso" alt="Mosso contributors" />
 </a>
 
 
 
 <!-- LICENSE -->
-## Licenza
+## License
 
-Mosso è distribuito con licenza GNU AGPL 3.0. Il testo completo è in [`LICENSE`](LICENSE).
+Distributed under the GNU AGPL 3.0. See [`LICENSE`](LICENSE) for the full text.
 
-<p align="right">(<a href="#readme-top">torna su</a>)</p>
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 
 
 <!-- CONTACT -->
-## Contatti
+## Contact
 
 [@skfallin](https://github.com/skfallin) - [torinz.it](https://torinz.it)
 
-Link del progetto: [https://github.com/skfallin/Mosso](https://github.com/skfallin/Mosso)
+Project Link: [https://github.com/skfallin/Mosso](https://github.com/skfallin/Mosso)
 
-<p align="right">(<a href="#readme-top">torna su</a>)</p>
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 
 
 <!-- ACKNOWLEDGMENTS -->
-## Ringraziamenti
+## Acknowledgments
 
-* [WhatsApp Stickers](https://github.com/WhatsApp/stickers), le specifiche ufficiali per le app di sticker
-* [libwebp-Xcode](https://github.com/SDWebImage/libwebp-Xcode), che porta libwebp in Swift Package Manager
-* [Big Buck Bunny](https://peach.blender.org/), © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/): da qui vengono i fotogrammi, ritagliati, che si vedono nelle schermate
+* [WhatsApp Stickers](https://github.com/WhatsApp/stickers), the official specifications for sticker apps
+* [libwebp-Xcode](https://github.com/SDWebImage/libwebp-Xcode), which brings libwebp to Swift Package Manager
+* [Big Buck Bunny](https://peach.blender.org/), © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/): the source of the cropped frames shown in the screenshots
 * [Best-README-Template](https://github.com/othneildrew/Best-README-Template)
 
-Mosso è un progetto indipendente, non affiliato a WhatsApp o Meta.
+Mosso is an independent project, not affiliated with WhatsApp or Meta.
 
-<p align="right">(<a href="#readme-top">torna su</a>)</p>
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 
 
