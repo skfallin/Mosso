@@ -49,6 +49,8 @@ struct PlayerView: UIViewRepresentable {
 struct AnimatedImage: UIViewRepresentable {
     let url: URL
     let poster: URL
+    /// Change it to start again from the first frame.
+    var restarts = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     final class Coordinator { var key = ""; var token = 0 }
@@ -64,7 +66,7 @@ struct AnimatedImage: UIViewRepresentable {
 
     func updateUIView(_ view: UIImageView, context: Context) {
         let c = context.coordinator
-        let key = "\(url.path)|\(reduceMotion)"
+        let key = "\(url.path)|\(reduceMotion)|\(restarts)"
         guard c.key != key else { return }
         c.key = key
         c.token += 1  // stops the animation already running

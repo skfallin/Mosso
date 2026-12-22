@@ -19,7 +19,7 @@ struct PacksView: View {
                     ContentUnavailableView {
                         Label { Text("Nessuno sticker") } icon: { Image(systemName: "square.stack.3d.up").accessibilityHidden(true) }
                     } description: {
-                        Text("Crea uno sticker da un video o da una GIF, oppure un pacchetto per raccoglierne fino a 30.")
+                        Text("Crea uno sticker da un video, una GIF o una foto, oppure un pacchetto per raccoglierne fino a 30.")
                     } actions: {
                         Menu("Crea uno sticker") { stickerMenuItems }
                             .buttonStyle(.glassProminent)

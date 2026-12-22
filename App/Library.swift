@@ -41,6 +41,10 @@ final class Library {
     func soundURL(_ s: Sticker, in pack: Pack.ID) -> URL { folder(pack).appendingPathComponent("\(s.id).opus") }
     func posterURL(_ s: Sticker, in pack: Pack.ID) -> URL { folder(pack).appendingPathComponent("\(s.id).png") }
 
+    func files(_ s: Sticker, in pack: Pack.ID) -> StickerFiles {
+        StickerFiles(webp: webpURL(s, in: pack), poster: posterURL(s, in: pack), sound: s.hasSound ? soundURL(s, in: pack) : nil)
+    }
+
     @discardableResult
     func addPack(name: String, publisher: String) -> Pack {
         let pack = Pack(name: name, publisher: publisher)

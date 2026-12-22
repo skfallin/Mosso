@@ -20,6 +20,8 @@ struct PackView: View {
     @State private var draftName = ""
     @State private var draftPublisher = ""
     @State private var banner: String?
+    @State private var askingAboutSound = false
+    @AppStorage("soundNoticeSeen") private var soundNoticeSeen = false
 
     var body: some View {
         if let pack = library.pack(packID) {
@@ -44,7 +46,7 @@ struct PackView: View {
                     Label("WhatsApp vuole almeno 3 sticker per pacchetto: finché ne hai meno, li ripeto per arrivare a 3.", systemImage: "square.on.square")
                 }
                 if pack.stickers.contains(where: \.hasSound) {
-                    Label("I suoni funzionano da WhatsApp 2.26.48 in poi. Le versioni precedenti mostrano gli sticker senza suono.", systemImage: "speaker.wave.2")
+                    Label("I suoni funzionano da WhatsApp 2.26.48.23 in poi. Le versioni precedenti aggiungono gli sticker muti.", systemImage: "speaker.wave.2")
                 }
                 if !pack.stickers.isEmpty {
                     Label("Per inviare uno sticker come file, tienilo premuto e scegli «Condividi file».", systemImage: "info.circle")
@@ -90,6 +92,12 @@ struct PackView: View {
                 }
             }
         }
+        .alert("Controlla la versione di WhatsApp", isPresented: $askingAboutSound) {
+            Button("Annulla", role: .cancel) {}
+            Button("Continua") { soundNoticeSeen = true; send(pack) }
+        } message: {
+            Text("Per i suoni serve WhatsApp 2.26.48.23 o una versione più recente. Con una precedente gli sticker arrivano muti: aggiorna WhatsApp, poi aggiungi di nuovo il pacchetto.")
+        }
         .alert("Modifica pacchetto", isPresented: $renaming) {
             TextField("Nome", text: $draftName)
                     .autocorrectionDisabled()
@@ -129,6 +137,10 @@ struct PackView: View {
         .accessibilityLabel("Aggiungi sticker")
     }
 
+    private func send(_ pack: Pack) {
+        do { try library.sendToWhatsApp(pack) } catch { errorMessage = error.localizedDescription }
+    }
+
     private func sendBar(_ pack: Pack) -> some View {
         VStack(spacing: 10) {
             Text("\(pack.stickers.count) di \(Limits.maxStickers) sticker")
@@ -136,7 +148,7 @@ struct PackView: View {
                 .foregroundStyle(.secondary)
                 .contentTransition(.numericText())
             Button {
-                do { try library.sendToWhatsApp(pack) } catch { errorMessage = error.localizedDescription }
+                if !soundNoticeSeen, pack.stickers.contains(where: \.hasSound) { askingAboutSound = true } else { send(pack) }
             } label: {
                 Label("Aggiungi a WhatsApp", systemImage: "square.and.arrow.up.on.square")
                     .font(.headline)
@@ -156,6 +168,7 @@ struct StickerCell: View {
     let sticker: Sticker
     let index: Int
     let packID: Pack.ID
+    @State private var previewing = false
 
     var body: some View {
         AnimatedImage(url: library.webpURL(sticker, in: packID), poster: library.posterURL(sticker, in: packID))
@@ -171,6 +184,16 @@ struct StickerCell: View {
                         .padding(6)
                 }
             }
+            .contentShape(.rect)
+            .onTapGesture { previewing = true }
+            .sheet(isPresented: $previewing) {
+                NavigationStack {
+                    StickerPreview(files: library.files(sticker, in: packID))
+                        .navigationTitle("Anteprima")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { Button("Fine") { previewing = false } }
+                }
+            }
             .contentShape(.contextMenuPreview, .rect(cornerRadius: 20))
             .contextMenu {
                 ShareLink(items: files) { Label("Condividi file", systemImage: "square.and.arrow.up") }
@@ -181,7 +204,8 @@ struct StickerCell: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(sticker.accessibilityText.isEmpty ? "Sticker \(index + 1)" : sticker.accessibilityText)
             .accessibilityValue(sticker.hasSound ? "Con suono" : "")
-            .accessibilityAddTraits(.isImage)
+            .accessibilityAddTraits([.isImage, .isButton])
+            .accessibilityAction { previewing = true }
             .accessibilityAction(named: "Elimina") { library.deleteSticker(sticker, from: packID) }
     }
 

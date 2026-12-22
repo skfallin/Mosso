@@ -63,6 +63,13 @@ public final class SourceMedia: @unchecked Sendable {
                            duration: frames.count > 1 ? time : 0, hasAudio: false, asset: nil, frames: frames, starts: starts)
     }
 
+    /// How long an animated image lasts, read without decoding it. 0 for a still one.
+    public static func imageDuration(of url: URL) -> Double {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return 0 }
+        let count = CGImageSourceGetCount(source)
+        return count > 1 ? (0..<count).reduce(0) { $0 + delay(source, $1) } : 0
+    }
+
     static func delay(_ source: CGImageSource, _ index: Int) -> Double {
         let props = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any] ?? [:]
         let keys: [(CFString, CFString, CFString)] = [

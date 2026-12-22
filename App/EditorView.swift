@@ -8,8 +8,9 @@ struct EditorView: View {
     let onSaved: (Int, Pack.ID) -> Void
     @AppStorage("publisher") private var publisher = ""
     @State private var model: EditorModel
-    @State private var tab = Tab.trim
+    @State private var tab: Tab
     @State private var progress: Double?
+    @State private var rendered: RenderedSticker?
     @State private var errorMessage: String?
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
@@ -20,6 +21,7 @@ struct EditorView: View {
         self.packID = packID
         self.onSaved = onSaved
         _model = State(initialValue: EditorModel(source: source))
+        _tab = State(initialValue: source.isStill ? .audio : .trim)
     }
 
     var body: some View {
@@ -32,7 +34,7 @@ struct EditorView: View {
                 LayoutControls(model: model)
 
                 Picker("Sezione", selection: $tab) {
-                    ForEach(Tab.allCases, id: \.self) { Text($0.rawValue) }
+                    ForEach(model.source.isStill ? [.audio, .details] : Tab.allCases, id: \.self) { Text($0.rawValue) }
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
@@ -56,16 +58,28 @@ struct EditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Annulla", role: .cancel) { model.stop(); dismiss() }
+                    Button("Annulla", role: .cancel) { model.close(); dismiss() }
                         .disabled(progress != nil)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Salva") { save() }
+                    Button("Anteprima") { makePreview() }
                         .buttonStyle(.glassProminent)
                         .disabled(progress != nil)
                 }
             }
-            .overlay { if let progress { SavingOverlay(progress: progress) } }
+            .navigationDestination(isPresented: Binding(get: { rendered != nil }, set: { if !$0 { rendered = nil; model.resume() } })) {
+                if let rendered {
+                    StickerPreview(files: rendered.files)
+                        .navigationTitle("Anteprima")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Salva") { save(rendered) }.buttonStyle(.glassProminent)
+                            }
+                        }
+                }
+            }
+            .overlay { if let progress { SavingOverlay(progress: progress, isStill: model.source.isStill) } }
             .alert("Qualcosa non va", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
                 Button("OK") {}
             } message: {
@@ -75,39 +89,42 @@ struct EditorView: View {
         .interactiveDismissDisabled()
     }
 
-    private func save() {
-        model.stop()
+    private func makePreview() {
+        model.pause()
         progress = 0
         Task {
             do {
-                let output = try await WebPAnimator.makeSticker(source: model.source, layout: model.layout,
-                                                                start: model.start, duration: model.length) { p in
-                    DispatchQueue.main.async { progress = p }
+                rendered = try await model.render { p in
+                    DispatchQueue.main.async { if progress != nil { progress = p } }
                 }
-                let sound = try await model.makeSound()
-                let id = packID ?? library.addPack(name: "Sticker del " + Date.now.formatted(date: .abbreviated, time: .shortened),
-                                                   publisher: publisher.trimmingCharacters(in: .whitespaces).isEmpty ? "Mosso" : publisher).id
-                do {
-                    try library.addSticker(output, sound: sound, emojis: model.emojis.map(String.init),
-                                           accessibilityText: model.accessibilityText.trimmingCharacters(in: .whitespacesAndNewlines),
-                                           to: id)
-                } catch {
-                    if packID == nil { library.deletePack(id) }
-                    throw error
-                }
-                onSaved(output.webp.count, id)
-                dismiss()
             } catch {
-                progress = nil
-                model.restartLoop()
+                model.resume()
                 errorMessage = error.localizedDescription
             }
+            progress = nil
+        }
+    }
+
+    private func save(_ sticker: RenderedSticker) {
+        let id = packID ?? library.addPack(name: "Sticker del " + Date.now.formatted(date: .abbreviated, time: .shortened),
+                                           publisher: publisher.trimmingCharacters(in: .whitespaces).isEmpty ? "Mosso" : publisher).id
+        do {
+            try library.addSticker(sticker.output, sound: sticker.sound, emojis: model.emojis.map(String.init),
+                                   accessibilityText: model.accessibilityText.trimmingCharacters(in: .whitespacesAndNewlines),
+                                   to: id)
+            model.close()
+            onSaved(sticker.output.webp.count, id)
+            dismiss()
+        } catch {
+            if packID == nil { library.deletePack(id) }
+            errorMessage = error.localizedDescription
         }
     }
 }
 
 private struct SavingOverlay: View {
     let progress: Double
+    let isStill: Bool
 
     var body: some View {
         ZStack {
@@ -115,8 +132,8 @@ private struct SavingOverlay: View {
             VStack(spacing: 12) {
                 ProgressView(value: progress)
                     .frame(width: 180)
-                Text("Creo lo sticker…").font(.headline)
-                Text("Lo comprimo finché resta sotto i 500 KB richiesti da WhatsApp.")
+                Text("Preparo l'anteprima…").font(.headline)
+                Text("Lo comprimo finché resta sotto i \(isStill ? 100 : 500) KB richiesti da WhatsApp.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -150,10 +167,11 @@ struct StickerArt: View {
     @ViewBuilder private var content: some View {
         if let player = model.player {
             PlayerView(player: player)
+        } else if model.source.isStill {
+            Image(decorative: model.source.frames[0], scale: 1).resizable()
         } else {
             TimelineView(.animation) { context in
-                let t = model.start + context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: model.length)
-                if let frame = model.source.frame(at: t) {
+                if let frame = model.source.frame(at: model.imageTime(at: context.date)) {
                     Image(decorative: frame, scale: 1).resizable()
                 }
             }
@@ -263,146 +281,42 @@ private struct LayoutControls: View {
 // MARK: Trim
 
 private struct TrimPanel: View {
-    @Bindable var model: EditorModel
+    let model: EditorModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            TrimBar(model: model)
-            HStack {
-                Text("Da \(model.start.seconds)")
-                Spacer()
-                Text("Durata \(model.length.seconds) su \(model.maxLength.seconds)")
+            RangeTimeline(name: "animazione", range: model.trim, duration: model.source.duration, limits: EditorModel.limits,
+                          playhead: { model.playhead }) { range, time in
+                model.trim = range
+                model.scrub(to: time)
+            } onEnd: {
+                model.playLoop()
+            } strip: { scale in
+                FilmStrip(model: model, scale: scale)
             }
-            .font(.footnote.monospacedDigit())
-            .foregroundStyle(.secondary)
-            Text("Sposta le maniglie per scegliere il tratto. Per spostarlo lungo tutto il video, tieni premuto sulla barra e scorri. WhatsApp accetta animazioni fino a 10 secondi.")
+            .padding(.horizontal, -16)
+            RangeLabels(range: model.trim)
+            Text("Trascina le maniglie per scegliere inizio e fine, il filmato per spostarti. Al massimo 10 secondi.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
     }
 }
 
-private struct TrimBar: View {
-    @Bindable var model: EditorModel
-    @State private var origin: (start: Double, length: Double)?
-    @State private var grabbed = false
-    private let height: CGFloat = 56
+private struct RangeLabels: View {
+    let range: ClipRange
 
     var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let d = model.source.duration
-            let x0 = model.start / d * w
-            let x1 = (model.start + model.length) / d * w
-            ZStack(alignment: .leading) {
-                HStack(spacing: 0) {
-                    ForEach(Array(model.thumbnails.enumerated()), id: \.offset) { _, image in
-                        Image(decorative: image, scale: 1)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: w / CGFloat(max(model.thumbnails.count, 1)), height: height)
-                            .clipped()
-                    }
-                }
-                .frame(width: w, height: height, alignment: .leading)
-                .background(.fill.tertiary)
-                .clipShape(.rect(cornerRadius: 10))
-
-                Rectangle().fill(.black.opacity(0.55)).frame(width: max(0, x0), height: height)
-                Rectangle().fill(.black.opacity(0.55)).frame(width: max(0, w - x1), height: height).offset(x: x1)
-
-                RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(Color.accent, lineWidth: grabbed ? 5 : 3)
-                    .frame(width: max(x1 - x0, 6), height: height)
-                    .contentShape(.rect)
-                    .offset(x: x0)
-                    .gesture(drag(w: w, d: d) { o, dt in
-                        model.start = min(max(o.start + dt, 0), d - o.length)
-                        model.preview(from: model.start)
-                    })
-                    .accessibilityHidden(true)
-
-                handle(x: x0, label: "Inizio del taglio", value: model.start) { delta in
-                    let end = model.start + model.length
-                    let s = min(max(model.start + delta, max(0, end - model.maxLength)), end - EditorModel.minLength)
-                    model.start = s
-                    model.length = end - s
-                } gesture: {
-                    drag(w: w, d: d) { o, dt in
-                        let end = o.start + o.length
-                        let s = min(max(o.start + dt, max(0, end - model.maxLength)), end - EditorModel.minLength)
-                        model.start = s
-                        model.length = end - s
-                        model.preview(from: s, play: false)
-                    }
-                }
-
-                handle(x: x1, label: "Fine del taglio", value: model.start + model.length) { delta in
-                    model.length = min(max(model.length + delta, EditorModel.minLength), min(model.maxLength, d - model.start))
-                } gesture: {
-                    drag(w: w, d: d) { o, dt in
-                        model.length = min(max(o.length + dt, EditorModel.minLength), min(model.maxLength, d - o.start))
-                        model.preview(from: o.start + model.length, play: false)
-                    }
-                }
-            }
-            .contentShape(.rect)
-            .gesture(moveWindow(w: w, d: d))
+        HStack {
+            Text("Da \(range.start.seconds)")
+            Spacer()
+            Text("Dura \(range.length.seconds)").fontWeight(.semibold).foregroundStyle(.primary)
+            Spacer()
+            Text("A \(range.end.seconds)")
         }
-        .frame(height: height)
-        .padding(.horizontal, 4)
-        .sensoryFeedback(.selection, trigger: grabbed) { _, new in new }
-    }
-
-    /// Hold anywhere on the bar, then slide: the window follows the finger across the whole video.
-    private func moveWindow(w: CGFloat, d: Double) -> some Gesture {
-        LongPressGesture(minimumDuration: 0.25)
-            .sequenced(before: DragGesture(minimumDistance: 0))
-            .onChanged { value in
-                guard case .second(true, let drag) = value, origin == nil else { return }
-                grabbed = true
-                guard let drag else { return }
-                let center = drag.location.x / w * d
-                model.start = min(max(center - model.length / 2, 0), d - model.length)
-                model.preview(from: model.start)
-            }
-            .onEnded { _ in
-                guard grabbed else { return }
-                grabbed = false
-                model.restartLoop()
-            }
-    }
-
-    private func drag(w: CGFloat, d: Double, apply: @escaping ((start: Double, length: Double), Double) -> Void) -> some Gesture {
-        DragGesture(minimumDistance: 1)
-            .onChanged { value in
-                guard !grabbed else { return } // the hold-and-slide owns this touch
-                if origin == nil { origin = (model.start, model.length) }
-                apply(origin!, value.translation.width / w * d)
-            }
-            .onEnded { _ in
-                guard origin != nil else { return }
-                origin = nil
-                model.restartLoop()
-            }
-    }
-
-    private func handle(x: CGFloat, label: String, value: Double, adjust: @escaping (Double) -> Void,
-                        gesture: () -> some Gesture) -> some View {
-        Capsule()
-            .fill(Color.accent)
-            .frame(width: 8, height: height + 12)
-            .frame(width: 44, height: height + 12)
-            .contentShape(.rect)
-            .offset(x: x - 22)
-            .gesture(gesture())
-            .accessibilityElement()
-            .accessibilityLabel(label)
-            .accessibilityValue(value.seconds)
-            .accessibilityAdjustableAction { direction in
-                adjust(direction == .increment ? 0.1 : -0.1)
-                model.restartLoop()
-            }
+        .font(.footnote.monospacedDigit())
+        .foregroundStyle(.secondary)
+        .accessibilityHidden(true)
     }
 }
 
@@ -416,98 +330,74 @@ private struct AudioPanel: View {
     private var choices: [AudioChoice] { model.source.hasAudio ? AudioChoice.allCases : [.none, .file] }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             Picker("Audio", selection: $model.audio) {
                 ForEach(choices) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
 
-            switch model.audio {
-            case .none:
-                Text(model.source.hasAudio ? "Lo sticker resterà muto." : "Questo file non ha audio. Puoi aggiungerne uno da un file audio o da un altro video.")
+            if model.audio == .none {
+                Text(model.source.hasAudio ? "Lo sticker resterà muto." : "Lo sticker resterà muto. Puoi aggiungere il suono da un file audio o da un video.")
                     .font(.subheadline).foregroundStyle(.secondary)
-            case .video:
-                Text("Uso l'audio dello stesso tratto del video, \(model.length.seconds).")
-                    .font(.subheadline).foregroundStyle(.secondary)
-            case .file:
-                fileControls
-            }
-
-            if model.audio != .none {
+            } else if model.audioURL == nil {
+                Button("Scegli un file audio o un video", systemImage: "folder") { importing = true }
+                    .buttonStyle(.glass)
+                Text("MP3, M4A, WAV, OGG, Opus, FLAC, oppure l'audio di un altro video.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else {
+                if model.audio == .file, let file = model.audioFile {
+                    HStack {
+                        Label(file.lastPathComponent, systemImage: "waveform").lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        Button("Cambia") { importing = true }.buttonStyle(.bordered)
+                    }
+                    .font(.subheadline)
+                }
+                RangeTimeline(name: "suono", range: model.audioPick, duration: model.audioDuration, limits: EditorModel.limits,
+                              dimsOutside: false, playhead: { model.soundPlayhead }) { range, _ in
+                    model.sound.stop()
+                    model.audioPick = range
+                } onEnd: {
+                    listen()
+                } strip: { scale in
+                    WaveStrip(waveform: model.waveform, duration: model.audioDuration, range: model.audioPick, scale: scale)
+                }
+                .padding(.horizontal, -16)
+                .task(id: model.audioURL) { await model.loadWaveform() }
+                RangeLabels(range: model.audioPick)
                 HStack {
                     Button {
-                        Task {
-                            do { try await model.toggleListening() } catch { errorMessage = error.localizedDescription }
-                        }
+                        if model.sound.isPlaying { model.sound.stop() } else { listen() }
                     } label: {
-                        Label(model.isListening ? "Ferma" : "Ascolta", systemImage: model.isListening ? "stop.fill" : "play.fill")
+                        Label(model.sound.isPlaying ? "Ferma" : "Ascolta", systemImage: model.sound.isPlaying ? "stop.fill" : "play.fill")
                     }
                     .buttonStyle(.glass)
-                    .disabled(model.audio == .file && model.audioFile == nil)
                     Spacer()
-                    if let bytes = model.soundBytes {
+                    if model.audio == .video, model.videoPick != nil {
+                        Button("Usa il tratto del video") { model.matchSoundToTrim(); listen() }
+                            .buttonStyle(.glass)
+                    } else if let bytes = model.soundBytes {
                         Text("\(bytes.kilobytes) su 256 KB").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                     }
                 }
-                Text("In WhatsApp il suono parte quando qualcuno tocca lo sticker.")
+                Text(model.audio == .video && model.videoPick == nil
+                     ? "Il suono segue il tratto del video. Trascina per sceglierne un altro: quando lasci, lo senti."
+                     : "Trascina le maniglie o l'onda per scegliere il pezzo: quando lasci, lo senti.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: UTType.audioImports) { result in
             Task {
-                do { try await model.chooseAudioFile(try copyToTemp(try result.get(), scoped: true)) }
-                catch { errorMessage = error.localizedDescription }
+                do {
+                    try await model.chooseAudioFile(try copyToTemp(try result.get(), scoped: true))
+                    try await model.listen()
+                } catch { errorMessage = error.localizedDescription }
             }
         }
     }
 
-    @ViewBuilder private var fileControls: some View {
-        if let file = model.audioFile {
-            HStack {
-                Label(file.lastPathComponent, systemImage: "waveform").lineLimit(1).truncationMode(.middle)
-                Spacer()
-                Button("Cambia") { importing = true }
-                    .buttonStyle(.bordered)
-            }
-            .font(.subheadline)
-            if model.audioFileDuration > model.audioLength + 0.05 {
-                LabeledSlider(title: "Inizio", value: $model.audioStart,
-                              range: 0...(model.audioFileDuration - model.audioLength))
-            }
-            if model.audioFileDuration > 0.6 {
-                LabeledSlider(title: "Durata", value: $model.audioLength,
-                              range: 0.5...min(Limits.maxDuration, model.audioFileDuration))
-                    .onChange(of: model.audioLength) { _, length in
-                        model.audioStart = min(model.audioStart, max(0, model.audioFileDuration - length))
-                    }
-            }
-        } else {
-            Button("Scegli un file audio o un video", systemImage: "folder") { importing = true }
-                .buttonStyle(.glass)
-            Text("MP3, M4A, WAV, OGG, Opus, FLAC, oppure l'audio di un altro video.")
-                .font(.footnote).foregroundStyle(.secondary)
-        }
-    }
-}
-
-private struct LabeledSlider: View {
-    let title: String
-    @Binding var value: Double
-    let range: ClosedRange<Double>
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(title)
-                Spacer()
-                Text(value.seconds).monospacedDigit().foregroundStyle(.secondary)
-            }
-            .font(.subheadline)
-            .accessibilityHidden(true)
-            Slider(value: $value, in: range, step: 0.1)
-                .accessibilityLabel(title)
-                .accessibilityValue(value.seconds)
-        }
+    private func listen() {
+        Task { do { try await model.listen() } catch { errorMessage = error.localizedDescription } }
     }
 }
 
@@ -515,19 +405,10 @@ private struct LabeledSlider: View {
 
 private struct DetailsPanel: View {
     @Bindable var model: EditorModel
+    private var limit: Int { model.source.isStill ? Limits.maxStaticAccessibilityText : Limits.maxAccessibilityText }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Come appare in chat").font(.subheadline.weight(.semibold))
-                HStack(spacing: 12) {
-                    ChatPreview(model: model, dark: false)
-                    ChatPreview(model: model, dark: true)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Anteprima dello sticker in una chat chiara e in una scura")
-            }
-
             VStack(alignment: .leading, spacing: 6) {
                 Text("Emoji").font(.subheadline.weight(.semibold))
                 TextField("Fino a 3, per trovarlo in WhatsApp", text: $model.emojis)
@@ -544,27 +425,12 @@ private struct DetailsPanel: View {
                     .lineLimit(2...4)
                     .textFieldStyle(.roundedBorder)
                     .onChange(of: model.accessibilityText) { _, text in
-                        if text.count > Limits.maxAccessibilityText { model.accessibilityText = String(text.prefix(Limits.maxAccessibilityText)) }
+                        if text.count > limit { model.accessibilityText = String(text.prefix(limit)) }
                     }
-                Text("\(model.accessibilityText.count) su \(Limits.maxAccessibilityText)")
+                Text("\(model.accessibilityText.count) su \(limit)")
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
         }
-    }
-}
-
-private struct ChatPreview: View {
-    let model: EditorModel
-    let dark: Bool
-
-    var body: some View {
-        StickerArt(model: model, layout: model.layout, side: 110)
-            .frame(width: 110, height: 110)
-            .clipped()
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(12)
-            .background(dark ? Color(red: 0.06, green: 0.09, blue: 0.10) : Color(red: 0.93, green: 0.90, blue: 0.85),
-                        in: .rect(cornerRadius: 16))
     }
 }
 
