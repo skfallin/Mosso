@@ -1,0 +1,368 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		153ACC1C5AB5A8F13B4CB7FC /* PacksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17BA429CCF473D7033C903B9 /* PacksView.swift */; };
+		4256CEE0B3625E6049F830D6 /* EditorModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CADC9D83081DD1C27D11E7D0 /* EditorModel.swift */; };
+		77B26B55D390A0F4DEED3738 /* StickerKit in Frameworks */ = {isa = PBXBuildFile; productRef = FAB88FCFDC665A5F3B729A7B /* StickerKit */; };
+		7E4BD39CE8F2AD46261147C7 /* EditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB631F68CC2FB63FB9EF423E /* EditorView.swift */; };
+		9C3BF41BBECCA1CAB187BE7E /* PackView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46EE0159D3D1E30CB25842D /* PackView.swift */; };
+		A55BB18C23F5973CE7925A66 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B5A690CEA7691D8715D0A5C5 /* Assets.xcassets */; };
+		A75D65B04D9CF11C7C324E09 /* Library.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EA582C878F9F68771CC8AE4 /* Library.swift */; };
+		D19D35E4F73C1A70DEE4B295 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = B64BFB98043CBF0657355A21 /* Components.swift */; };
+		EDC02F7F014AE76FD25B0B1F /* MossoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5278533AFE21129447C5E54 /* MossoApp.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		17BA429CCF473D7033C903B9 /* PacksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PacksView.swift; sourceTree = "<group>"; };
+		9EA582C878F9F68771CC8AE4 /* Library.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Library.swift; sourceTree = "<group>"; };
+		A5278533AFE21129447C5E54 /* MossoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MossoApp.swift; sourceTree = "<group>"; };
+		B46EE0159D3D1E30CB25842D /* PackView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PackView.swift; sourceTree = "<group>"; };
+		B5A690CEA7691D8715D0A5C5 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B64BFB98043CBF0657355A21 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		BB631F68CC2FB63FB9EF423E /* EditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorView.swift; sourceTree = "<group>"; };
+		CADC9D83081DD1C27D11E7D0 /* EditorModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorModel.swift; sourceTree = "<group>"; };
+		DED048692D8AF8438C9A927D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		E627E4E877337DC8816426E7 /* Mosso.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Mosso.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		FAED5CF116216B89630EB270 /* StickerKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = StickerKit; path = Packages/StickerKit; sourceTree = SOURCE_ROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		84A3F318CD9194D63BB74990 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				77B26B55D390A0F4DEED3738 /* StickerKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		5FE5EA66C9CD9F66071A8285 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				E627E4E877337DC8816426E7 /* Mosso.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		906A720F642BF2EAD62C331A = {
+			isa = PBXGroup;
+			children = (
+				BCC5447888318BDB05012499 /* App */,
+				FB95D4CF616BD38A55E2F967 /* Packages */,
+				5FE5EA66C9CD9F66071A8285 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		BCC5447888318BDB05012499 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				B5A690CEA7691D8715D0A5C5 /* Assets.xcassets */,
+				B64BFB98043CBF0657355A21 /* Components.swift */,
+				CADC9D83081DD1C27D11E7D0 /* EditorModel.swift */,
+				BB631F68CC2FB63FB9EF423E /* EditorView.swift */,
+				DED048692D8AF8438C9A927D /* Info.plist */,
+				9EA582C878F9F68771CC8AE4 /* Library.swift */,
+				A5278533AFE21129447C5E54 /* MossoApp.swift */,
+				17BA429CCF473D7033C903B9 /* PacksView.swift */,
+				B46EE0159D3D1E30CB25842D /* PackView.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		FB95D4CF616BD38A55E2F967 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				FAED5CF116216B89630EB270 /* StickerKit */,
+			);
+			path = Packages;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		0D788F554EF135D7CBD84FF0 /* Mosso */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 31BB28AD4313697984FFB641 /* Build configuration list for PBXNativeTarget "Mosso" */;
+			buildPhases = (
+				CD382F4AF26A67C76AF3CFA9 /* Sources */,
+				09C87951975937B040A19971 /* Resources */,
+				84A3F318CD9194D63BB74990 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Mosso;
+			packageProductDependencies = (
+				FAB88FCFDC665A5F3B729A7B /* StickerKit */,
+			);
+			productName = Mosso;
+			productReference = E627E4E877337DC8816426E7 /* Mosso.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		C01731FCD995C6C3A3C794C6 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = FDF95BF01AE9479026A049D2 /* Build configuration list for PBXProject "Mosso" */;
+			developmentRegion = it;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				it,
+			);
+			mainGroup = 906A720F642BF2EAD62C331A;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				D80294AB5FAE4D5B99A14584 /* XCLocalSwiftPackageReference "Packages/StickerKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 5FE5EA66C9CD9F66071A8285 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				0D788F554EF135D7CBD84FF0 /* Mosso */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		09C87951975937B040A19971 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A55BB18C23F5973CE7925A66 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		CD382F4AF26A67C76AF3CFA9 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D19D35E4F73C1A70DEE4B295 /* Components.swift in Sources */,
+				4256CEE0B3625E6049F830D6 /* EditorModel.swift in Sources */,
+				7E4BD39CE8F2AD46261147C7 /* EditorView.swift in Sources */,
+				A75D65B04D9CF11C7C324E09 /* Library.swift in Sources */,
+				EDC02F7F014AE76FD25B0B1F /* MossoApp.swift in Sources */,
+				9C3BF41BBECCA1CAB187BE7E /* PackView.swift in Sources */,
+				153ACC1C5AB5A8F13B4CB7FC /* PacksView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		6138A5597B378BB243BCB92B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.mosso.ios;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		E8B4C27721A7F4DE7B6E1229 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.mosso.ios;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		F19396DDD253723D2C848060 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		F8917777998D367F2115361E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		31BB28AD4313697984FFB641 /* Build configuration list for PBXNativeTarget "Mosso" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6138A5597B378BB243BCB92B /* Debug */,
+				E8B4C27721A7F4DE7B6E1229 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		FDF95BF01AE9479026A049D2 /* Build configuration list for PBXProject "Mosso" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F19396DDD253723D2C848060 /* Debug */,
+				F8917777998D367F2115361E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		D80294AB5FAE4D5B99A14584 /* XCLocalSwiftPackageReference "Packages/StickerKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/StickerKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		FAB88FCFDC665A5F3B729A7B /* StickerKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = StickerKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = C01731FCD995C6C3A3C794C6 /* Project object */;
+}
