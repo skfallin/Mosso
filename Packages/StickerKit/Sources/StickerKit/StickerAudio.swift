@@ -31,6 +31,25 @@ public enum StickerAudio {
         return Array(try await readAsset(url, start: start, duration: duration).prefix(wanted))
     }
 
+    /// Loudness over the whole file for a waveform, `perSecond` values a second, handed over ten seconds at a time.
+    public static func peaks(from url: URL, duration: Double, perSecond: Double, _ body: ([Float]) async -> Void) async throws {
+        let bin = max(1, Int(OggOpus.sampleRate / perSecond))
+        let binsPerChunk = max(1, Int(10 * perSecond))
+        var left = Int((duration * OggOpus.sampleRate / Double(bin)).rounded(.up))
+        var start = 0.0
+        while left > 0 {
+            try Task.checkCancellation()
+            let seconds = Double(bin * binsPerChunk) / OggOpus.sampleRate
+            let chunk = try await samples(from: url, start: start, duration: seconds)
+            // Missing samples (an audio track shorter than its video) count as silence.
+            await body((0..<min(left, binsPerChunk)).map { i in
+                chunk.dropFirst(i * bin).prefix(bin).reduce(0) { max($0, abs($1)) }
+            })
+            left -= binsPerChunk
+            start += seconds
+        }
+    }
+
     static func readFile(_ file: AVAudioFile, start: Double, duration: Double) throws -> [Float] {
         let format = file.processingFormat
         let first = AVAudioFramePosition(max(0, start) * format.sampleRate)

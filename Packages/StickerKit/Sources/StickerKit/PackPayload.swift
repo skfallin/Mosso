@@ -21,10 +21,13 @@ public enum PackPayload {
         guard (Limits.minStickers...Limits.maxStickers).contains(stickers.count) else {
             throw StickerError("Un pacchetto deve avere da \(Limits.minStickers) a \(Limits.maxStickers) sticker.")
         }
-        let list: [[String: Any]] = stickers.map { s in
-            var d: [String: Any] = ["image_data": s.webp.base64EncodedString()]
+        let animated = stickers.contains { WebPAnimator.isAnimated($0.webp) }
+        let maxText = animated ? Limits.maxAccessibilityText : Limits.maxStaticAccessibilityText
+        let list: [[String: Any]] = try stickers.map { s in
+            let webp = animated && !WebPAnimator.isAnimated(s.webp) ? try WebPAnimator.animateStill(s.webp) : s.webp
+            var d: [String: Any] = ["image_data": webp.base64EncodedString()]
             if !s.emojis.isEmpty { d["emojis"] = Array(s.emojis.prefix(Limits.maxEmojis)) }
-            if !s.accessibilityText.isEmpty { d["accessibility_text"] = String(s.accessibilityText.prefix(Limits.maxAccessibilityText)) }
+            if !s.accessibilityText.isEmpty { d["accessibility_text"] = String(s.accessibilityText.prefix(maxText)) }
             if let sound = s.sound { d["sound_data"] = sound.base64EncodedString() }
             return d
         }
@@ -33,7 +36,7 @@ public enum PackPayload {
             "name": String(name.prefix(Limits.maxNameLength)),
             "publisher": String(publisher.prefix(Limits.maxNameLength)),
             "tray_image": tray.base64EncodedString(),
-            "animated_sticker_pack": true,
+            "animated_sticker_pack": animated,
             "stickers": list,
         ]
         return try JSONSerialization.data(withJSONObject: pack)

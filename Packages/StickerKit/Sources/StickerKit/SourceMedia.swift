@@ -2,7 +2,7 @@ import AVFoundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// A video or an animated image (GIF, WebP, APNG, HEICS) that a sticker is cut from.
+/// A video, an animated image (GIF, WebP, APNG, HEICS) or a still image that a sticker is cut from.
 public final class SourceMedia: @unchecked Sendable {
     public let url: URL
     /// Display size, rotation already applied.
@@ -10,11 +10,13 @@ public final class SourceMedia: @unchecked Sendable {
     public let duration: Double
     public let hasAudio: Bool
     public let asset: AVURLAsset?
-    /// Animated images only: decoded frames and the time each one starts.
+    /// Images only: decoded frames and the time each one starts.
     public let frames: [CGImage]
     let starts: [Double]
 
     public var isVideo: Bool { asset != nil }
+    /// A photo: no timeline, the sticker doesn't move.
+    public var isStill: Bool { asset == nil && frames.count == 1 }
 
     init(url: URL, size: CGSize, duration: Double, hasAudio: Bool, asset: AVURLAsset?, frames: [CGImage] = [], starts: [Double] = []) {
         self.url = url; self.size = size; self.duration = duration; self.hasAudio = hasAudio
@@ -41,22 +43,24 @@ public final class SourceMedia: @unchecked Sendable {
     static func loadImage(_ url: URL) throws -> SourceMedia {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw StickerError("Immagine non leggibile.") }
         let count = CGImageSourceGetCount(source)
-        guard count > 1 else { throw StickerError("Questa immagine non è animata. Scegli un video o una GIF.") }
+        let type = CGImageSourceGetType(source) as String?
+        // Other formats can hold several images too (a TIFF's pages, a HEIC burst), but not an animation.
+        let isAnimated = count > 1 && [UTType.gif.identifier, UTType.webP.identifier, UTType.png.identifier, "public.heics"].contains(type)
         var frames: [CGImage] = []
         var starts: [Double] = []
         var time = 0.0
         let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                       kCGImageSourceThumbnailMaxPixelSize: 1024,
+                       kCGImageSourceThumbnailMaxPixelSize: isAnimated ? 1024 : 2048,
                        kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary
-        for i in 0..<count {
+        for i in isAnimated ? Array(0..<count) : [CGImageSourceGetPrimaryImageIndex(source)] {
             guard let image = CGImageSourceCreateThumbnailAtIndex(source, i, options) else { continue }
             frames.append(image)
             starts.append(time)
             time += delay(source, i)
         }
-        guard let first = frames.first, frames.count > 1 else { throw StickerError("Immagine non leggibile.") }
+        guard let first = frames.first else { throw StickerError("Immagine non leggibile.") }
         return SourceMedia(url: url, size: CGSize(width: first.width, height: first.height),
-                           duration: time, hasAudio: false, asset: nil, frames: frames, starts: starts)
+                           duration: frames.count > 1 ? time : 0, hasAudio: false, asset: nil, frames: frames, starts: starts)
     }
 
     static func delay(_ source: CGImageSource, _ index: Int) -> Double {
@@ -82,6 +86,28 @@ public final class SourceMedia: @unchecked Sendable {
         return frames[index]
     }
 
+    private func generator(_ asset: AVAsset, maxPixel: CGFloat, tolerance: Double) -> AVAssetImageGenerator {
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.requestedTimeToleranceBefore = CMTime(seconds: tolerance, preferredTimescale: 600)
+        generator.requestedTimeToleranceAfter = CMTime(seconds: tolerance, preferredTimescale: 600)
+        generator.maximumSize = CGSize(width: maxPixel, height: maxPixel)
+        return generator
+    }
+
+    /// Small frames for a timeline, each one as soon as it is ready. A frame that can't be read is skipped.
+    public func thumbnails(at times: [Double], tolerance: Double, maxPixel: CGFloat, _ body: (Int, CGImage) async -> Void) async {
+        guard let asset else {
+            for (i, t) in times.enumerated() { if let image = frame(at: t) { await body(i, image) } }
+            return
+        }
+        let cmTimes = times.map { CMTime(seconds: $0, preferredTimescale: 600) }
+        let order = Dictionary(cmTimes.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        for await result in generator(asset, maxPixel: maxPixel, tolerance: tolerance).images(for: cmTimes) {
+            if let index = order[result.requestedTime], let image = try? result.image { await body(index, image) }
+        }
+    }
+
     /// Calls `body` with the frame at each time, in order, at most `maxPixel` on the long side.
     /// Streams so a long clip never holds every decoded frame in memory.
     public func forEachImage(at times: [Double], maxPixel: CGFloat = 1024, _ body: (CGImage) throws -> Void) async throws {
@@ -89,17 +115,12 @@ public final class SourceMedia: @unchecked Sendable {
             for t in times { if let image = frame(at: t) { try body(image) } }
             return
         }
-        let generator = AVAssetImageGenerator(asset: asset)
-        generator.appliesPreferredTrackTransform = true
-        generator.requestedTimeToleranceBefore = .zero
-        generator.requestedTimeToleranceAfter = .zero
-        generator.maximumSize = CGSize(width: maxPixel, height: maxPixel)
         let cmTimes = times.map { CMTime(seconds: $0, preferredTimescale: 600) }
         let order = Dictionary(cmTimes.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
         var pending: [Int: CGImage?] = [:]
         var next = 0
         var last: CGImage?
-        for await result in generator.images(for: cmTimes) {
+        for await result in generator(asset, maxPixel: maxPixel, tolerance: 0).images(for: cmTimes) {
             guard let index = order[result.requestedTime] else { continue }
             pending[index] = .some(try? result.image)
             while let ready = pending.removeValue(forKey: next) {

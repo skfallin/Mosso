@@ -8,7 +8,7 @@ public struct StickerOutput: @unchecked Sendable {
     public let poster: CGImage
 }
 
-/// Renders a clip into an animated WebP that fits WhatsApp's 500 KB limit.
+/// Renders a clip into an animated WebP, or a photo into a static one, within WhatsApp's size limits.
 public enum WebPAnimator {
     static let side = Limits.canvas
     /// Tried in order until the file fits: (keep every Nth frame, lossy quality).
@@ -18,6 +18,12 @@ public enum WebPAnimator {
 
     public static func makeSticker(source: SourceMedia, layout: StickerLayout, start: Double, duration: Double,
                                    progress: (Double) -> Void = { _ in }) async throws -> StickerOutput {
+        if source.isStill, let image = source.frames.first {
+            var pixels = Data(count: side * side * 4)
+            pixels.withUnsafeMutableBytes { StickerRenderer.draw(image, size: source.size, layout: layout, into: $0.baseAddress!) }
+            unpremultiply(&pixels)
+            return StickerOutput(webp: try encodeStill(pixels), poster: StickerRenderer.render(image, size: source.size, layout: layout))
+        }
         let length = min(duration, Limits.maxDuration, source.duration - start)
         guard length > 0.1 else { throw StickerError("Il tratto scelto è troppo corto.") }
         let count = max(2, Int(length * min(15, maxFrames / length)))
@@ -48,10 +54,12 @@ public enum WebPAnimator {
                 progress(0.4 + 0.6 * min(0.99, (steps + f) / 4))
             }
             steps += 1
-            guard isAnimated(data) else { throw StickerError("Il tratto scelto è fermo: serve movimento per uno sticker animato.") }
             return data
         }
-        if let data = try attempt(0), data.count <= Limits.animatedBytes { return StickerOutput(webp: data, poster: poster) }
+        let first = try attempt(0)
+        // Nothing moves in this piece: libwebp merged every frame into one, so it follows the static rules.
+        if let first, !isAnimated(first) { return StickerOutput(webp: try encodeStill(frames[0]), poster: poster) }
+        if let first, first.count <= Limits.animatedBytes { return StickerOutput(webp: first, poster: poster) }
         var lo = 1, hi = attempts.count - 1
         var best: Data?
         while lo <= hi {
@@ -99,8 +107,44 @@ public enum WebPAnimator {
         return Data(bytes: bytes, count: webp.size)
     }
 
-    /// libwebp collapses identical frames; a still clip would come out as a static WebP.
-    static func isAnimated(_ data: Data) -> Bool {
+    static func encodeStill(_ pixels: Data) throws -> Data {
+        for quality: Float in [92, 82, 70, 55, 40, 25, 10] {
+            var bytes: UnsafeMutablePointer<UInt8>?
+            let count = pixels.withUnsafeBytes {
+                WebPEncodeRGBA($0.bindMemory(to: UInt8.self).baseAddress, Int32(side), Int32(side), Int32(side * 4), quality, &bytes)
+            }
+            defer { WebPFree(bytes) }
+            guard count > 0, let bytes else { throw StickerError("Codifica WebP non riuscita.") }
+            if count <= Limits.staticBytes { return Data(bytes: bytes, count: count) }
+        }
+        throw StickerError("L'immagine supera 100 KB anche alla qualità minima. Prova a ingrandirla meno.")
+    }
+
+    /// The same still image as a two-frame animation: WhatsApp wants packs all static or all animated,
+    /// so this is how a photo joins a pack that has moving stickers.
+    static func animateStill(_ webp: Data) throws -> Data {
+        let failure = StickerError("Codifica WebP non riuscita.")
+        guard let mux = WebPMuxNew() else { throw failure }
+        defer { WebPMuxDelete(mux) }
+        var out = WebPData()
+        defer { WebPDataClear(&out) }
+        try webp.withUnsafeBytes { raw in
+            var frame = WebPMuxFrameInfo()
+            frame.bitstream = WebPData(bytes: raw.bindMemory(to: UInt8.self).baseAddress, size: raw.count)
+            frame.duration = 1000
+            frame.id = WEBP_CHUNK_ANMF
+            frame.dispose_method = WEBP_MUX_DISPOSE_NONE
+            frame.blend_method = WEBP_MUX_NO_BLEND
+            var params = WebPMuxAnimParams(bgcolor: 0, loop_count: 0)
+            guard WebPMuxPushFrame(mux, &frame, 1) == WEBP_MUX_OK, WebPMuxPushFrame(mux, &frame, 1) == WEBP_MUX_OK,
+                  WebPMuxSetAnimationParams(mux, &params) == WEBP_MUX_OK, WebPMuxAssemble(mux, &out) == WEBP_MUX_OK
+            else { throw failure }
+        }
+        guard let bytes = out.bytes else { throw failure }
+        return Data(bytes: bytes, count: out.size)
+    }
+
+    public static func isAnimated(_ data: Data) -> Bool {
         data.prefix(64).range(of: Data("ANIM".utf8)) != nil
     }
 

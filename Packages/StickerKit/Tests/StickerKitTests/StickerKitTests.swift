@@ -132,10 +132,75 @@ func pages(_ d: Data) -> [OggPage] {
         let s = PayloadSticker(webp: Data([1]), emojis: ["😀"], accessibilityText: "", sound: Data([2]))
         let json = try PackPayload.json(identifier: "id", name: "Gatti", publisher: "Io", tray: Data([3]), stickers: [s, s, s])
         let obj = try JSONSerialization.jsonObject(with: json) as! [String: Any]
-        #expect(obj["animated_sticker_pack"] as? Bool == true)
+        #expect(obj["animated_sticker_pack"] as? Bool == false)
         let first = (obj["stickers"] as! [[String: Any]])[0]
         #expect(first["sound_data"] as? String == Data([2]).base64EncodedString())
         #expect(first["accessibility_text"] == nil)
         #expect(throws: StickerError.self) { try PackPayload.json(identifier: "id", name: "x", publisher: "y", tray: Data(), stickers: [s]) }
+    }
+
+    @Test func photoBecomesStaticAndCanJoinAnAnimatedPack() async throws {
+        // Noise: the worst case for the 100 KB limit.
+        let side = 900
+        var pixels = (0..<side * side * 4).map { $0 % 4 == 3 ? 255 : UInt8.random(in: 0...255) }
+        let ctx = CGContext(data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("t-\(UUID()).png")
+        try PackPayload.png(ctx.makeImage()!)!.write(to: url)
+        let source = try await SourceMedia.load(url)
+        #expect(source.isStill)
+        let still = try await WebPAnimator.makeSticker(source: source, layout: .fill(for: source.size), start: 0, duration: 0).webp
+        #expect(still.count <= Limits.staticBytes && !WebPAnimator.isAnimated(still))
+
+        let clip = try await SourceMedia.load(fixture("clip.mp4"))
+        let moving = try await WebPAnimator.makeSticker(source: clip, layout: StickerLayout(), start: 0, duration: 1).webp
+        let text = String(repeating: "a", count: 200)
+        let list = [still, moving, still].map { PayloadSticker(webp: $0, emojis: [], accessibilityText: text, sound: nil) }
+        func pack(_ s: [PayloadSticker]) throws -> (animated: Bool, stickers: [[String: Any]]) {
+            let obj = try JSONSerialization.jsonObject(with: PackPayload.json(identifier: "id", name: "x", publisher: "y", tray: Data(), stickers: s)) as! [String: Any]
+            return (obj["animated_sticker_pack"] as! Bool, obj["stickers"] as! [[String: Any]])
+        }
+        let mixed = try pack(list)
+        #expect(mixed.animated)
+        for s in mixed.stickers {
+            let data = try #require(Data(base64Encoded: s["image_data"] as! String))
+            #expect(data.count <= Limits.animatedBytes)
+            #expect(CGImageSourceGetCount(try #require(CGImageSourceCreateWithData(data as CFData, nil))) >= 2)
+        }
+        let photos = try pack([list[0], list[2], list[0]])
+        #expect(!photos.animated)
+        #expect((photos.stickers[0]["accessibility_text"] as! String).count == 125)
+    }
+
+    @Test func rangeStaysInsideTheMedia() {
+        let limits = 0.5...10.0
+        let r = ClipRange(start: 5, length: 4)
+        #expect(r.moved(to: 99, duration: 20) == ClipRange(start: 16, length: 4))
+        #expect(r.moved(to: -3, duration: 20).start == 0)
+        #expect(r.withStart(-3, limits: limits) == ClipRange(start: 0, length: 9))
+        #expect(r.withStart(20, limits: limits) == ClipRange(start: 8.5, length: 0.5))
+        #expect(ClipRange(start: 12, length: 4).withStart(0, limits: limits) == ClipRange(start: 6, length: 10))
+        #expect(r.withEnd(99, duration: 12, limits: limits).end == 12)
+        #expect(r.withEnd(0, duration: 12, limits: limits).length == 0.5)
+    }
+
+    @Test func proxyHasSameLengthAndOnlyKeyframes() async throws {
+        let source = try await SourceMedia.load(fixture("clip.mp4"))
+        let url = try #require(await source.makeScrubProxy())
+        let proxy = try await SourceMedia.load(url)
+        #expect(abs(proxy.duration - source.duration) < 0.05 && proxy.size == source.size)
+        let track = try #require(try await proxy.asset!.loadTracks(withMediaType: .video).first)
+        let cursor = try #require(track.makeSampleCursorAtFirstSampleInDecodeOrder())
+        var frames = 0
+        repeat { frames += 1; #expect(cursor.currentSampleSyncInfo.sampleIsFullSync.boolValue) } while cursor.stepInDecodeOrder(byCount: 1) == 1
+        #expect(frames > 10)
+    }
+
+    @Test func waveformCoversTheFile() async throws {
+        let duration = try await StickerAudio.duration(of: fixture("tone.mp3"))
+        var peaks: [Float] = []
+        try await StickerAudio.peaks(from: fixture("tone.mp3"), duration: duration, perSecond: 8) { peaks += $0 }
+        #expect(peaks.count == Int((duration * 8).rounded(.up)))
+        #expect(peaks[1] > 0.01)
     }
 }

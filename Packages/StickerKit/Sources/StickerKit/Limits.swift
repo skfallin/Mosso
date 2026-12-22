@@ -3,6 +3,7 @@ public enum Limits {
     public static let canvas = 512
     /// WhatsApp guidelines keep artwork 16 px away from the edges.
     public static let safeInset = 16
+    public static let staticBytes = 100 * 1024
     public static let animatedBytes = 500 * 1024
     public static let trayBytes = 50 * 1024
     public static let traySize = 96
@@ -13,4 +14,5 @@ public enum Limits {
     public static let maxEmojis = 3
     public static let maxNameLength = 128
     public static let maxAccessibilityText = 255
+    public static let maxStaticAccessibilityText = 125
 }
