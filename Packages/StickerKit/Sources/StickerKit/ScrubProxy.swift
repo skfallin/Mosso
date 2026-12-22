@@ -19,7 +19,9 @@ extension SourceMedia {
     private func writeProxy(of asset: AVURLAsset, to url: URL) async throws {
         let failure = StickerError("Copia del video non riuscita.")
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw failure }
-        let (natural, transform) = try await track.load(.naturalSize, .preferredTransform)
+        let (natural, transform, segments) = try await track.load(.naturalSize, .preferredTransform, .segments)
+        // Some videos start a moment after zero, and the composition fills that gap with black.
+        var gap = segments.first { !$0.isEmpty }?.timeMapping.target.start ?? .zero
         // Resized files can keep the rotation offset of the original size: AVFoundation would widen the frame to fit it.
         let origin = CGRect(origin: .zero, size: natural).applying(transform).origin
         var layer = AVVideoCompositionLayerInstruction.Configuration(assetTrack: track)
@@ -55,7 +57,14 @@ extension SourceMedia {
         writer.add(input)
         guard reader.startReading(), writer.startWriting() else { throw reader.error ?? writer.error ?? failure }
         writer.startSession(atSourceTime: .zero)
-        while let sample = output.copyNextSampleBuffer() {
+        while var sample = output.copyNextSampleBuffer() {
+            if gap > .zero {
+                if sample.presentationTimeStamp < gap { continue }
+                // The first real frame covers the gap.
+                sample = try CMSampleBuffer(copying: sample, withNewTiming: [
+                    CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: .zero, decodeTimeStamp: .invalid)])
+                gap = .zero
+            }
             while !input.isReadyForMoreMediaData, writer.status == .writing { try await Task.sleep(for: .milliseconds(2)) }
             if Task.isCancelled || !input.append(sample) {
                 reader.cancelReading()

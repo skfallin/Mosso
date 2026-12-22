@@ -279,28 +279,61 @@ func pages(_ d: Data) -> [OggPage] {
         #expect(frames > 10)
     }
 
-    /// A rotated video whose offset doesn't match its size, as resized downloads often have.
-    @Test func proxyIgnoresAWrongRotationOffset() async throws {
+    /// The fixture's video track written again, with another transform or starting later. The caller deletes it.
+    private func rewrittenClip(delay: Double = 0, transform: (CGSize) -> CGAffineTransform = { _ in .identity }) async throws -> URL {
         let original = AVURLAsset(url: fixture("clip.mp4"))
         let track = try #require(try await original.loadTracks(withMediaType: .video).first)
-        let natural = try await track.load(.naturalSize)
         let url = URL.temporaryDirectory.appendingPathComponent("\(UUID()).mp4")
-        defer { try? FileManager.default.removeItem(at: url) }
         let reader = try AVAssetReader(asset: original)
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
         reader.add(output)
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: try await track.load(.formatDescriptions).first)
-        input.transform = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: natural.height * 2, ty: 0)
+        input.transform = transform(try await track.load(.naturalSize))
         writer.add(input)
         #expect(reader.startReading() && writer.startWriting())
         writer.startSession(atSourceTime: .zero)
+        let shift = CMTime(seconds: delay, preferredTimescale: 600)
         while let sample = output.copyNextSampleBuffer() {
             while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(2)) }
-            #expect(input.append(sample))
+            let shift = shift + sample.outputPresentationTimeStamp - sample.presentationTimeStamp
+            let timings = try sample.sampleTimingInfos().map {
+                CMSampleTimingInfo(duration: $0.duration, presentationTimeStamp: $0.presentationTimeStamp + shift,
+                                   decodeTimeStamp: $0.decodeTimeStamp + shift)
+            }
+            #expect(input.append(try CMSampleBuffer(copying: sample, withNewTiming: timings)))
         }
         input.markAsFinished()
         await writer.finishWriting()
+        return url
+    }
+
+    /// Cut or downloaded videos often have their first frame a moment after zero.
+    @Test func videoStartingLateHasNoGap() async throws {
+        let url = try await rewrittenClip(delay: 0.1)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let source = try await SourceMedia.load(url)
+        let track = try #require(try await source.asset!.loadTracks(withMediaType: .video).first)
+        #expect(try await track.load(.segments).first?.isEmpty == true)
+        var frames = 0
+        try await source.forEachImage(at: [0, 0.03, 0.06, 0.5]) { _ in frames += 1 }
+        #expect(frames == 4)
+        #expect(WebPAnimator.isAnimated(try await WebPAnimator.makeSticker(source: source, layout: StickerLayout(), start: 0, duration: 1).webp))
+
+        let proxyURL = try #require(await source.makeScrubProxy())
+        defer { try? FileManager.default.removeItem(at: proxyURL) }
+        let proxy = try await SourceMedia.load(proxyURL)
+        #expect(abs(proxy.duration - source.duration) < 0.05)
+        let (a, b) = (try await grays(AVURLAsset(url: fixture("clip.mp4"))), try await grays(proxy.asset!))
+        let difference = zip(a, b).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) } / a.count
+        #expect(difference < 12, "mean difference \(difference)")
+    }
+
+    /// A rotated video whose offset doesn't match its size, as resized downloads often have.
+    @Test func proxyIgnoresAWrongRotationOffset() async throws {
+        let natural = CGSize(width: 320, height: 240)
+        let url = try await rewrittenClip { CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: $0.height * 2, ty: 0) }
+        defer { try? FileManager.default.removeItem(at: url) }
 
         let source = try await SourceMedia.load(url)
         let proxyURL = try #require(await source.makeScrubProxy())

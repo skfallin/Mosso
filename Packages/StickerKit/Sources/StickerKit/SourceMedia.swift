@@ -136,18 +136,21 @@ public final class SourceMedia: @unchecked Sendable {
         let order = Dictionary(cmTimes.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
         var pending: [Int: CGImage?] = [:]
         var next = 0
+        var missing = 0
         var last: CGImage?
         for await result in generator(asset, maxPixel: maxPixel, tolerance: 0).images(for: cmTimes) {
             guard let index = order[result.requestedTime] else { continue }
             pending[index] = .some(try? result.image)
             while let ready = pending.removeValue(forKey: next) {
-                // A frame that fails to decode repeats the previous one.
-                guard let image = ready ?? last else { throw StickerError("Non riesco a leggere i fotogrammi del video.") }
-                try body(image)
-                last = image
                 next += 1
+                // A frame that fails to decode repeats the previous one. Before the first one, as in videos that start
+                // a moment after zero, it waits and takes the next.
+                guard let image = ready ?? last else { missing += 1; continue }
+                for _ in 0...missing { try body(image) }
+                missing = 0
+                last = image
             }
         }
-        guard next == times.count else { throw StickerError("Non riesco a leggere i fotogrammi del video.") }
+        guard next == times.count, missing == 0 else { throw StickerError("Non riesco a leggere i fotogrammi del video.") }
     }
 }
